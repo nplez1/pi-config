@@ -40,6 +40,24 @@ tier for work that does not need Opus.
 keep `claude/fable` one request away, but it is never a default for planning,
 review, unblock or any automated task — ask for it by name.
 
+### Antigravity (`agy/*`), the second external backend
+
+Google's models are not served through pi, but the Antigravity CLI can drive them
+headlessly, so `pi-subagents` runs `agy/neon`, `agy/carbon`, `agy/hydrogen`,
+`agy/opus` and `agy/sonnet` the way it runs `claude/*`: a subagent whose model
+carries that prefix is executed by the `agy` binary, and everything else about the
+spawn — widget, viewer, transcript, accounting, resume, structured output, worktree
+isolation — is unchanged. The spec names the model, so unlike a pi-served ID it
+needs no role indirection and means the same thing on every machine. It is billed
+against a Google AI Pro quota rather than per token — though a session driven
+through an Antigravity *agent file* is billed at 4x there, which is why this
+backend does not use one. Steering works (`PreInvocation`
+hook injection, so it lands when the tool in flight finishes), and so does
+`max_turns` — a wrap-up steer at the limit, a hard stop `graceTurns` later.
+Details, the flag mapping and the
+`"agy": false` switch live in
+[`plugins/pi-subagents/README.md`](plugins/pi-subagents/README.md#antigravity-backend).
+
 `install.sh` **seeds** four files (copy only if absent) instead of symlinking
 them — the three above, plus `~/.pi/agent/pi-system-one.json`, which is seeded
 because `/so` rewrites its own config — so a `/subagents` or `/model` change on
