@@ -532,85 +532,6 @@ Limit: a session killed mid-tool-call can leave an unpaired tool call in the
 transcript. `/continue` omits it for its own request, but later turns send it
 as pi does today, which some providers reject.
 
-## Malformed tool calls — the reply that ends the run
-
-`extensions/toolcall-rescue.ts`. `/continue` above is the manual cure for a run
-that stopped for no visible reason. This is the automatic one, for the one cause
-that reproduces: a reply whose whole content is a tool call written as **text**.
-
-DeepSeek writes tool calls in its own DSML dialect, wrapping every tag in
-`<` U+FF5C `DSML` U+FF5C. When the model answers with that markup in the reply
-body instead of sending a real tool call, it reaches pi as ordinary assistant
-text with `stopReason: "stop"` and zero tool calls:
-
-```text
-<｜DSML｜invoke name="codemodode" string="true">
-</｜DSML｜parameter>
-</｜DSML｜invoke>
-</｜DSML｜calls>
-```
-
-Pi has no DSML parser — `strings pi-bin | rg -i dsml` returns nothing — so it
-reads a finished reply and settles the run. Nothing executes, nothing errors,
-the transcript looks fine, and a job that was 40 turns in is simply over. All
-three observed failures mangled the tool name too (`codemod`, `codemap`,
-`codemodode` for `codemode`), which is a second turn lost: the model re-emits the
-same misspelling, or picks a different tool. At the boundary `turn_end` fires
-with `outcome: "completed"`, no tool results and no tool calls — the exact shape
-of a run pi believes finished.
-
-**Measured over every session on this machine (2026-11-28): all 1,151 session
-files, 105,658 assistant turns, 13,005 of them carrying reply text.** Three turns
-matched the failure shape — `isoquant` / `deepseek-v4.1-flash-1017-fast`,
-`stopReason: "stop"`, zero tool calls — against 126 sessions that used that
-model. Every one of them ended its turn. One further turn was detected and
-correctly left alone, because it had also issued a real tool call and kept
-going.
-
-The extension makes that boundary recoverable instead of terminal. When the
-reply is an envelope, it appends two entries and asks for one more turn:
-
-| entry | effect |
-|---|---|
-| `context_edit` on the reply | the envelope leaves the model's context; a one-line note says the call is being re-issued |
-| hidden `custom_message` | the recovered call, and the instruction to make it as a real tool call |
-| `continue: true` | pi does not settle; the run carries on |
-
-It cannot simply *run* the recovered call, and that is the reason for the round
-trip: the drafts `turn_end` may append are `custom`, `custom_message`,
-`context_edit` and `compaction` — never a tool call — and `ctx.executeTool`
-exists only on tool execute contexts. So the malformed reply costs one cheap
-turn, not the job.
-
-The corrective message carries what it recovered, because a model that already
-decided is cheaper to resume than to re-plan: the written name, its parameters
-(value clipped at 400 characters), and the closest active tool when the name is
-not one — `codemodode` resolves to `codemode` by edit distance, with the distance
-bounded both absolutely (a third of the written name) and relatively (half the
-longer name, so a two-letter typo cannot "correct" a short tool name into an
-unrelated one). It never repeats the envelope it is correcting: no DSML marker
-or `<invoke>` tag appears in the message, or the model would have the pattern
-handed back to it.
-
-Detection is deliberately conservative, because a false positive edits a good
-reply out of context. It requires an envelope outside a fenced code block (a
-reply that *documents* the format is left alone), an end-of-reply closing tag
-for the plain XML dialect, and DeepSeek's markers alone are enough for DSML —
-nothing else writes that U+FF5C marker, and the observed envelopes are degraded
-enough (`</parameter>` with no opener, `</calls>` with no `function_calls`) that
-demanding a well-formed one would reject the very case this exists for. On this
-machine's 105,658 turns that rule produced three rescues and no false positives.
-
-Bounded, so a model stuck in the pattern cannot keep the session alive forever:
-at most three rescues in a row, then it gives up and says so once in the UI;
-the budget is restored by any turn that makes progress, by a new user message,
-and by a new session. Each rescue raises one warning with the tool name — the
-user sees what happened without the corrective message becoming transcript
-noise. `/toolcall-rescue` reports the session's count and the last call.
-
-Tests: `node --test tests/toolcall-rescue.test.mjs` (25 cases, including the
-replies the three failing sessions actually stored).
-
 ## DeepSeek V4.1 Flash provider routing
 
 DeepSeek bills two tiers by wall clock (peak = 2x off-peak: 01:00-04:00 and
@@ -830,6 +751,79 @@ Known gap: DeepSeek's docs also make Chinese public holidays off-peak all day;
 `DEEPSEEK_HOLIDAYS` in the shared module is empty, so a holiday is treated as a
 normal weekday (it over-routes to DeepInfra or IsoQuant for that day rather than
 mis-pricing).
+
+**A tool call can arrive as text, and then the turn is over.** The same checkpoint
+emits DeepSeek's DSML dialect, wrapping every tag in `<` U+FF5C `DSML` U+FF5C
+(written `\uff5c` here and in the source, so both stay ASCII):
+
+```text
+<\uff5cDSML\uff5cinvoke name="codemodode" string="true">
+</\uff5cDSML\uff5cparameter>
+</\uff5cDSML\uff5cinvoke>
+</\uff5cDSML\uff5ccalls>
+```
+
+pi has no parser for that dialect — `strings pi-bin | rg -i dsml` returns nothing —
+so it reaches the agent as ordinary assistant text with `stopReason: "stop"` and
+zero tool calls. Nothing executes, nothing errors, the transcript looks fine, and
+a job forty turns in is simply over. The reply is the sibling of the degenerate
+answer above: complete, not an error, and not a reply either.
+
+**Measured over every session on this machine (2026-11-28): 1,151 session files,
+105,658 assistant turns, 13,005 of them carrying reply text.** Three turns matched
+that shape — IsoQuant / `deepseek-v4.1-flash-1017-fast`, `stopReason: "stop"`,
+zero tool calls — from 126 sessions that used the model, and every one ended its
+turn. All three also mangled the tool name (`codemod`, `codemap`, `codemodode` for
+`codemode`), so even a plain retry would likely have called the wrong tool. One
+further turn was detected and correctly left alone, because it had also issued a
+real tool call and carried on.
+
+The fix is a `turn_end` handler in the same extension: when the reply is an
+envelope, it appends two entries and asks for one more turn.
+
+| entry | effect |
+|---|---|
+| `context_edit` on the reply | the envelope leaves the model's context; a one-line note says the call is being re-issued |
+| hidden `custom_message` (`deepseek-text-tool-call`) | the recovered call, and the instruction to make it as a real tool call |
+| `continue: true` | pi does not settle; the run carries on |
+
+It cannot simply *run* the recovered call, and that is why the round trip is
+needed: the drafts `turn_end` may append are `custom`, `custom_message`,
+`context_edit` and `compaction` — never a tool call — and `ctx.executeTool` exists
+only on tool execute contexts. So the malformed reply costs one cheap turn, not
+the job.
+
+What it recovers is what the model already decided, because resuming a decision is
+cheaper than re-planning one: the written name, its parameters (values clipped at
+400 characters), and the closest active tool when the name is not one —
+`codemodode` resolves to `codemode` by edit distance, bounded both absolutely (a
+third of the written name, so `codemap`'s three edits of seven still qualify) and
+relatively (half the longer name, so a short typo cannot "correct" a tool name
+into an unrelated one). The message never repeats the envelope it is correcting —
+no marker and no `<invoke>` tag — or the model would have the pattern handed back
+to it.
+
+Detection is deliberately conservative, because a false positive edits a good
+reply out of context: the envelope has to sit outside a fenced code block (a reply
+that *documents* the format is left alone), the plain XML dialect additionally has
+to *end* the reply with a closing tag, and DeepSeek's markers alone are enough for
+DSML — nothing else writes that U+FF5C marker, and the observed envelopes are
+degraded enough (`</parameter>` with no opener, `</calls>` with no
+`function_calls`) that demanding a well-formed one would reject the very case
+this exists for. Over those ~13,000 replies it produced three rescues and no
+false positives.
+
+Bounded, so a model stuck in the pattern cannot keep a session alive forever: at
+most three rescues in a row, then it gives up, logs one line to stderr and one
+warning to the UI. The budget comes back with any turn that makes progress, with
+a new user message, and with a new session. Each rescue raises one warning naming
+the tool, so you see what happened without the corrective message becoming
+transcript noise; `/deepseek-text-tool-call` reports the session's count and the
+last call.
+
+Tests: `bun test dot-pi/agent/extensions/shared/` includes 25 cases under "a tool
+call written as text", built from the replies the failing sessions actually
+stored.
 
 ## Compaction
 

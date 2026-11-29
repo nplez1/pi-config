@@ -16,7 +16,19 @@
 //    before deciding. `stubPricing` below drives that.
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import register from "../deepseek.ts";
+import register, {
+  MAX_CONSECUTIVE_RESCUES,
+  RESCUE_NOTE,
+  carriesToolCall,
+  describeRescue,
+  detectDsmlEnvelope,
+  dsmlRescueFor,
+  editDistance,
+  nearestTool,
+  recoverInvokes,
+  replyText,
+  stripDsmlMarkers,
+} from "../deepseek.ts";
 import { RATES } from "./deepseek-schedule.ts";
 
 /** Which card a landed turn was billed at: one USD per 1M of each token kind. */
@@ -190,6 +202,8 @@ async function harness(
     },
     registerVirtualModel: (model: unknown) => void models.push(model as never),
     on: (event: string, handler: () => unknown) => void (handlers[event] ??= []).push(handler),
+    // The factory registers /deepseek-text-tool-call too; this fake has no UI.
+    registerCommand: () => {},
   };
   // SAFETY: the fake only has to satisfy the surface the extension calls.
   register(pi as never);
@@ -878,5 +892,351 @@ describe("bills a landed DeepSeek turn at the tier its timestamp falls in", () =
       usage: { ...USAGE },
     });
     expect(message).toBeUndefined();
+  });
+});
+
+// ---- a tool call written as text ------------------------------------------
+//
+// U+FF5C, DeepSeek's DSML wrapper character, written as an escape so this file
+// stays ASCII: the real replies wrap every tag in `<` + F F 5 C `DSML` F F 5 C.
+const MARK = "\uff5c";
+const dsml = (tag: string) => `<${MARK}DSML${MARK}${tag}`;
+
+/**
+ * One failing turn exactly as the transcript stored it (2026-11-28, IsoQuant /
+ * `deepseek-v4.1-flash-1017-fast`, `stopReason: "stop"`, zero tool calls).
+ * Degraded: no `function_calls` opener, a stray `</parameter>`, and the tool name
+ * misspelled as `codemodode`.
+ */
+const TEXT_CALL =
+  `\n${dsml('invoke name="codemodode" string="true">')}\n` +
+  `${dsml("/parameter>")}\n` +
+  `${dsml("/invoke>")}\n` +
+  `${dsml("/calls>")}`;
+
+/** The same failure carrying arguments, as the 2026-11-27 session stored it. */
+const TEXT_CALL_WITH_ARGS =
+  `\n${dsml('invoke name="codemod" string="true">')}export const meta = { ok: true }${dsml("/parameter>")}\n` +
+  `${dsml('parameter name="code" string="true">')}\nexport const meta = { ok: true };\n${dsml("/parameter>")}\n` +
+  `${dsml("/invoke>")}\n` +
+  `${dsml("/calls>")}`;
+
+const assistantReply = (text: string, extra: unknown[] = []) => ({
+  role: "assistant",
+  stopReason: "stop",
+  content: [{ type: "text", text }, ...extra],
+});
+
+/** A pi stub that records handlers and commands and can fire them like pi does. */
+async function rescueHarness(tools: string[] = ["bash", "codemode", "read"]) {
+  const handlers: Record<string, ((event: unknown, ctx: unknown) => unknown)[]> = {};
+  const commands: Record<string, { handler: (args: string, ctx: unknown) => Promise<void> }> = {};
+  const notes: { text: string; type?: string }[] = [];
+  const pi = {
+    registerProvider: () => {},
+    registerVirtualModel: () => {},
+    registerCommand: (name: string, spec: never) => void (commands[name] = spec),
+    getActiveTools: () => tools,
+    on: (event: string, handler: never) => void (handlers[event] ??= []).push(handler),
+  };
+  // SAFETY: the fake only has to satisfy the surface the extension calls.
+  register(pi as never);
+  const ctx = {
+    hasUI: true,
+    ui: { setStatus: () => {}, notify: (text: string, type?: string) => notes.push({ text, type }) },
+    modelRegistry: healthy,
+    sessionManager: { getBranch: () => [] },
+  };
+  /** Handlers chain, mirroring pi's composition: later ones see earlier proposals. */
+  const fire = async (event: string, payload: unknown) => {
+    let result: Record<string, unknown> | undefined;
+    for (const handler of handlers[event] ?? []) {
+      const next = (await handler(payload, ctx)) as Record<string, unknown> | undefined;
+      if (next) result = { ...(result ?? {}), ...next };
+    }
+    return result;
+  };
+  return { handlers, commands, notes, ctx, fire };
+}
+
+/** Run `fn` with `console.error` captured: the give-up path reports there by design. */
+async function withoutErrors<T>(fn: () => Promise<T>): Promise<{ value: T; errors: unknown[][] }> {
+  const errors: unknown[][] = [];
+  const realError = console.error;
+  console.error = (...args: unknown[]) => void errors.push(args);
+  try {
+    return { value: await fn(), errors };
+  } finally {
+    console.error = realError;
+  }
+}
+
+const turnEnd = (overrides: Record<string, unknown> = {}) => ({
+  type: "turn_end",
+  turnIndex: 0,
+  message: assistantReply(TEXT_CALL),
+  toolResults: [],
+  messageEntryId: "e13d1efe",
+  toolResultEntryIds: [],
+  entries: [],
+  continue: false,
+  outcome: "completed",
+  ...overrides,
+});
+
+describe("a tool call written as text", () => {
+  test("reads reply text only, never thinking or tool calls", () => {
+    expect(
+      replyText({
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "not reply text" },
+          { type: "text", text: "hello " },
+          { type: "toolCall", name: "bash" },
+          { type: "text", text: "world" },
+        ],
+      }),
+    ).toBe("hello world");
+    expect(replyText({ role: "assistant" })).toBe("");
+    expect(replyText(undefined)).toBe("");
+  });
+
+  test("sees only real tool calls", () => {
+    expect(carriesToolCall({ content: [{ type: "text", text: "x" }] })).toBe(false);
+    expect(carriesToolCall({ content: [{ type: "toolCall", name: "bash" }] })).toBe(true);
+    expect(carriesToolCall({ content: "a string body" })).toBe(false);
+  });
+
+  test("stripping the markers leaves the tag structure they wrap", () => {
+    expect(stripDsmlMarkers(TEXT_CALL).trim()).toBe(
+      '<invoke name="codemodode" string="true">\n</parameter>\n</invoke>\n</calls>',
+    );
+  });
+
+  test("detects the observed reply, degraded envelope and all", () => {
+    const found = detectDsmlEnvelope(TEXT_CALL);
+    expect(found).not.toBeNull();
+    expect(found?.dialect).toBe("dsml");
+    expect(found?.calls.map((call) => call.name)).toEqual(["codemodode"]);
+    expect(found?.lead.trim()).toBe("");
+  });
+
+  test("recovers arguments in the order written", () => {
+    const found = detectDsmlEnvelope(TEXT_CALL_WITH_ARGS);
+    expect(found?.calls.length).toBe(1);
+    expect(found?.calls[0].name).toBe("codemod");
+    // The stray unnamed `</parameter>` block carries no name and contributes
+    // nothing; the named `code` parameter keeps its body with closers clipped.
+    expect(found?.calls[0].parameters).toEqual([{ name: "code", value: "export const meta = { ok: true };" }]);
+  });
+
+  test("keeps prose before the envelope as lead, and still detects", () => {
+    const found = detectDsmlEnvelope(`I will run that now.\n${TEXT_CALL}`);
+    // The envelope itself starts with a newline, so the lead keeps both.
+    expect(found?.lead).toBe("I will run that now.\n\n");
+  });
+
+  test("recovers parallel calls in one envelope", () => {
+    const found = detectDsmlEnvelope(
+      '<function_calls>\n' +
+        '<invoke name="read">\n<parameter name="path">/a.ts</parameter>\n</invoke>\n' +
+        '<invoke name="bash">\n<parameter name="command">ls</parameter>\n</invoke>\n' +
+        "</function_calls>",
+    );
+    expect(found?.dialect).toBe("xml");
+    expect(found?.calls.map((call) => call.name)).toEqual(["read", "bash"]);
+    expect(found?.calls[1].parameters).toEqual([{ name: "command", value: "ls" }]);
+  });
+
+  test("ignores an invoke with no name", () => {
+    expect(recoverInvokes("<invoke>\n</invoke>")).toEqual([]);
+  });
+
+  test("leaves a reply that merely talks about the format alone", () => {
+    // Prose, with nothing that ends the reply inside a closing tag.
+    expect(detectDsmlEnvelope('Pi has no parser, so <invoke name="codemode"> lands as text.')).toBeNull();
+    // The XML dialect must *end* the reply: this one keeps explaining afterwards.
+    expect(
+      detectDsmlEnvelope(
+        '<function_calls>\n<invoke name="bash">\n<parameter name="command">ls</parameter>\n</invoke>\n</function_calls>\n' +
+          "Note that the close tag above is what the model should have sent.",
+      ),
+    ).toBeNull();
+    // An envelope inside a fenced block is documentation or a sample, not a call.
+    expect(
+      detectDsmlEnvelope(
+        'The shape is:\n\n```xml\n<function_calls>\n<invoke name="bash">\n<parameter name="command">ls</parameter>\n</invoke>\n</function_calls>\n```',
+      ),
+    ).toBeNull();
+    expect(detectDsmlEnvelope("Done: 3 files changed.")).toBeNull();
+    expect(detectDsmlEnvelope("")).toBeNull();
+  });
+
+  test("leaves an XML envelope with no recoverable call alone", () => {
+    expect(detectDsmlEnvelope("<function_calls>\n</function_calls>")).toBeNull();
+  });
+
+  test("fires on the exact shape the failing turns had", () => {
+    expect(dsmlRescueFor({ outcome: "completed", toolResults: [], message: assistantReply(TEXT_CALL) })).not.toBeNull();
+  });
+
+  test("refuses every turn that is not that failure", () => {
+    const base = { toolResults: [], message: assistantReply(TEXT_CALL) };
+    // An error or abort is a hard exit; pi's own handling owns those.
+    expect(dsmlRescueFor({ ...base, outcome: "error" })).toBeNull();
+    expect(dsmlRescueFor({ ...base, outcome: "aborted" })).toBeNull();
+    // A turn that ran something is not a lost turn.
+    expect(dsmlRescueFor({ ...base, outcome: "completed", toolResults: [{ toolCallId: "x" }] })).toBeNull();
+    // A reply that already called a tool needs no rescue, markup or not.
+    const both = assistantReply(TEXT_CALL, [{ type: "toolCall", name: "bash" }]);
+    expect(dsmlRescueFor({ outcome: "completed", toolResults: [], message: both })).toBeNull();
+    // Only assistant replies are considered.
+    expect(
+      dsmlRescueFor({
+        outcome: "completed",
+        toolResults: [],
+        message: { role: "user", content: [{ type: "text", text: TEXT_CALL }] },
+      }),
+    ).toBeNull();
+  });
+
+  test("edit distance ranks the misspellings the model produced", () => {
+    // `codemap` is three edits of seven, which is why nearestTool's absolute bound
+    // is a third of the name rather than a flat two edits.
+    for (const written of ["codemod", "codemap", "codemodode"]) {
+      expect(editDistance(written, "codemode")).toBeLessThanOrEqual(Math.ceil(written.length / 3));
+    }
+  });
+
+  test("resolves a real name, a case slip, and the observed typos", () => {
+    expect(nearestTool("bash", ["bash", "read"])).toEqual({ tool: "bash", note: null });
+    expect(nearestTool("Bash", ["bash", "read"])).toEqual({
+      tool: "bash",
+      note: "tool names are case-sensitive, so `Bash` is not one",
+    });
+    for (const written of ["codemod", "codemap", "codemodode"]) {
+      const suggestion = nearestTool(written, ["bash", "codemode", "read"]);
+      expect(suggestion.tool).toBe("codemode");
+      expect(suggestion.note).toMatch(/no tool is named/);
+    }
+    expect(nearestTool("zzzzzzzz", ["bash", "read"])).toEqual({
+      tool: null,
+      note: "no tool is named `zzzzzzzz`, and no active tool is close to it",
+    });
+    // Nothing is invented when the session has no tools at all.
+    expect(nearestTool("codemodode", [])).toEqual({
+      tool: null,
+      note: "no tool is named `codemodode`, and no active tool is close to it",
+    });
+  });
+
+  test("names the call, the real tool, and the arguments", () => {
+    const text = describeRescue(detectDsmlEnvelope(TEXT_CALL_WITH_ARGS)!, ["bash", "codemode"]);
+    expect(text).toMatch(/Recovered from the text:/);
+    expect(text).toMatch(/`codemod` — no tool is named `codemod`; the closest is `codemode`/);
+    expect(text).toMatch(/use `codemode` for it/);
+    expect(text).toMatch(/code: "export const meta = \{ ok: true \};"/);
+    expect(text).toMatch(/Re-issue that call now, as a real tool call/);
+    expect(text).toMatch(/Never write a tool call as markup in your reply/);
+  });
+
+  test("never repeats the envelope it is correcting", () => {
+    // The message must not hand the pattern back: no marker, no `<invoke>` tag.
+    for (const sample of [TEXT_CALL, TEXT_CALL_WITH_ARGS]) {
+      const text = describeRescue(detectDsmlEnvelope(sample)!, ["codemode"]);
+      expect(text.includes(MARK)).toBe(false);
+      expect(/<invoke/i.test(text)).toBe(false);
+    }
+  });
+
+  test("still gives instructions when nothing could be recovered", () => {
+    const text = describeRescue({ dialect: "dsml", calls: [], lead: "" }, ["bash"]);
+    expect(text).toMatch(/Nothing usable could be recovered/);
+    expect(text).toMatch(/Re-issue that call now/);
+  });
+
+  test("turn_end edits the reply out and keeps the run alive", async () => {
+    const h = await rescueHarness();
+    const result = await h.fire("turn_end", turnEnd());
+
+    expect(result?.continue).toBe(true);
+    const entries = result?.entries as Record<string, unknown>[];
+    expect(entries.length).toBe(2);
+    expect(entries[0].type).toBe("context_edit");
+    expect(entries[0].targetId).toBe("e13d1efe");
+    expect(entries[0].replacement).toBe(RESCUE_NOTE);
+    expect(entries[1].type).toBe("custom_message");
+    expect(entries[1].customType).toBe("deepseek-text-tool-call");
+    expect(entries[1].display).toBe(false);
+    expect(entries[1].content).toMatch(/`codemodode`/);
+    expect(entries[1].content).toMatch(/`codemode`/);
+    // The user is told once, in the UI rather than in the transcript.
+    expect(h.notes.length).toBe(1);
+    expect(h.notes[0].type).toBe("warning");
+    expect(h.notes[0].text).toMatch(/codemodode was written as dsml text/);
+  });
+
+  test("turn_end keeps entries earlier handlers proposed", async () => {
+    const h = await rescueHarness();
+    const earlier = { type: "custom_message", customType: "someone-else", content: "x", display: false };
+    const result = await h.fire("turn_end", turnEnd({ entries: [earlier] }));
+    expect((result?.entries as unknown[])[0]).toEqual(earlier);
+    expect((result?.entries as unknown[]).length).toBe(3);
+  });
+
+  test("turn_end leaves a clean turn and a working turn alone", async () => {
+    const h = await rescueHarness();
+    expect(await h.fire("turn_end", turnEnd({ message: assistantReply("All done: 3 files changed.") }))).toBeUndefined();
+    expect(await h.fire("turn_end", turnEnd({ toolResults: [{ toolCallId: "c1" }] }))).toBeUndefined();
+    expect(h.notes.length).toBe(0);
+  });
+
+  test("the guard stops rescuing instead of looping forever", async () => {
+    const h = await rescueHarness();
+    for (let i = 0; i < MAX_CONSECUTIVE_RESCUES; i += 1) {
+      const result = await h.fire("turn_end", turnEnd());
+      expect(result?.continue).toBe(true);
+    }
+    // The fourth consecutive malformed turn is left alone, so the session settles
+    // instead of spending turns on a model that will not change its answer.
+    const { value: fourth, errors } = await withoutErrors(async () => {
+      const event = await h.fire("turn_end", turnEnd());
+      // And a fifth is silent: one report, not one per turn.
+      const silent = await h.fire("turn_end", turnEnd());
+      return [event, silent];
+    });
+    expect(fourth).toEqual([undefined, undefined]);
+    expect(errors.length).toBe(1);
+    expect(String(errors[0][0])).toMatch(`giving up on codemodode after ${MAX_CONSECUTIVE_RESCUES}`);
+    expect(h.notes.filter((note) => /giving up/.test(note.text)).length).toBe(1);
+  });
+
+  test("progress buys the budget back", async () => {
+    const h = await rescueHarness();
+    for (let i = 0; i < MAX_CONSECUTIVE_RESCUES; i += 1) await h.fire("turn_end", turnEnd());
+    await h.fire("turn_end", turnEnd({ message: assistantReply("Done."), toolResults: [{ toolCallId: "c1" }] }));
+    expect((await h.fire("turn_end", turnEnd()))?.continue).toBe(true);
+  });
+
+  test("a new instruction buys the budget back too", async () => {
+    const h = await rescueHarness();
+    for (let i = 0; i < MAX_CONSECUTIVE_RESCUES; i += 1) await h.fire("turn_end", turnEnd());
+    // Hit the give-up path quietly; this test is about what happens after it.
+    await withoutErrors(async () => h.fire("turn_end", turnEnd()));
+    await h.fire("input", { text: "try again" });
+    expect((await h.fire("turn_end", turnEnd()))?.continue).toBe(true);
+  });
+
+  test("the command reports the count and the last call", async () => {
+    const h = await rescueHarness();
+    const command = h.commands["deepseek-text-tool-call"];
+    expect(command).toBeDefined();
+    await command.handler("", h.ctx);
+    expect(h.notes.at(-1)?.text).toMatch(/no tool call has arrived as text this session/);
+
+    await h.fire("turn_end", turnEnd());
+    await command.handler("", h.ctx);
+    expect(h.notes.at(-1)?.text).toMatch(/1 malformed tool call\(s\) rescued/);
+    expect(h.notes.at(-1)?.text).toMatch(/`codemodode` as dsml/);
   });
 });

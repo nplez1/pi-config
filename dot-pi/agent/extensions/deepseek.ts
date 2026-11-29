@@ -1,11 +1,14 @@
 // deepseek.ts
 //
 // One extension for everything this config knows about DeepSeek V4.1 Flash: how a
-// request is routed across the three providers that sell it, and what it costs
-// once it lands. The two jobs are one file because neither is meaningful without
-// the other — a peak/off-peak rate card only prices the traffic this router sends
-// to DeepSeek direct, and a router that did not know DeepSeek bills two tiers by
-// wall clock would route on a rate that is wrong for half the day.
+// request is routed across the three providers that sell it, what it costs once
+// it lands, and what to do when the checkpoint answers with a tool call written
+// as text. The jobs are one file because none is meaningful without the others —
+// a peak/off-peak rate card only prices the traffic this router sends to DeepSeek
+// direct, a router that did not know DeepSeek bills two tiers by wall clock would
+// route on a rate that is wrong for half the day, and the text-tool-call repair
+// exists because all three sides serve the one checkpoint that emits that
+// dialect.
 //
 // Keeps DeepSeek V4.1 Flash traffic on whichever provider is cheapest right now
 // once its wait is priced in — see "Latency" below.
@@ -98,6 +101,18 @@
 //    for 30 minutes — relearned from the branch at session start, so a resume
 //    inherits it — and DeepInfra's output budget is capped at 128K so one costs
 //    ~8 minutes instead of 24. The other two sides keep their catalog caps.
+//
+//  - A tool call can arrive as text. The same checkpoint also emits DeepSeek's
+//    DSML dialect, wrapping every tag in U+FF5C `DSML` U+FF5C, and pi has no
+//    parser for it (`strings pi-bin | rg -i dsml` returns nothing). The reply
+//    then lands as ordinary assistant text with `stopReason: "stop"` and zero
+//    tool calls, so pi reads a finished reply and settles the run: nothing
+//    executes, nothing errors, and a long job is gone. Three assistant turns on
+//    this machine looked like that (all IsoQuant, all with the tool name mangled
+//    to `codemod` / `codemap` / `codemodode`), from 126 sessions that used the
+//    model — so the `turn_end` handler below rescues the call instead of letting
+//    the turn end. It is a dialect check, not a provider check: any of the three
+//    sides can leak it.
 //
 // Provider selection is per *turn*, not per request: tool follow-ups stay on
 // the provider that handled the turn (`request.previous`), which keeps the
@@ -379,6 +394,307 @@ function producedChars(content: unknown): number {
     if (parts.input && typeof parts.input === "object") chars += JSON.stringify(parts.input).length;
   }
   return chars;
+}
+
+// ---- a tool call written as text ------------------------------------------
+//
+// The sibling failure of `degeneratedResponse` above: the response is complete,
+// it is not an error, and it is not a reply either — it is a tool call spelled
+// out in DeepSeek's DSML dialect, which pi cannot execute. `stopReason` is
+// `"stop"`, `content` carries no tool call, and the run settles. Every tag in
+// that dialect is wrapped in U+FF5C `DSML` U+FF5C (`\uff5c`, kept as an escape
+// so this file stays ASCII):
+//
+//   <\uff5cDSML\uff5cinvoke name="codemode" string="true">…</\uff5cDSML\uff5cinvoke>
+//
+// The turn boundary is the only place this is fixable from an extension: a hook
+// cannot execute a tool (`ctx.executeTool` belongs to tool execute contexts), and
+// the drafts `turn_end` may append are `custom`, `custom_message`, `context_edit`
+// and `compaction` — never a tool call. So the reply is edited out of model
+// context, one hidden corrective message carrying the recovered call is appended,
+// and `continue: true` keeps the run alive: the malformed reply costs one cheap
+// turn instead of the job.
+
+/** DeepSeek's DSML wrapper: `<` U+FF5C `DSML` U+FF5C, then the tag name. */
+const DSML_MARKER = /\uff5c\s*DSML\s*\uff5c/gi;
+const DSML_PROBE = /\uff5c\s*DSML\s*\uff5c/i;
+
+/** Envelope tags DSML shares with the Anthropic/Hermes XML dialect. */
+const ENVELOPE_OPEN = /<\s*(?:function_calls|invoke)\b/i;
+
+/** A reply that ends inside a closing envelope tag is a call, not prose about one. */
+const ENVELOPE_CLOSE_AT_END = /<\s*\/\s*(?:invoke|calls|function_calls)\s*>\s*$/i;
+
+/** Anything from a closing envelope tag onward is markup, not an argument value. */
+const ENVELOPE_TAIL = /<\s*\/\s*(?:parameter|invoke|calls|function_calls)\s*>/i;
+
+/**
+ * How many turns in a row may be rescued before the guard stops rescuing. A model
+ * that answered every corrective message with the same envelope would otherwise
+ * be kept alive forever by this file; three attempts is enough to correct a slip
+ * and short enough to give the session back to the user.
+ */
+export const MAX_CONSECUTIVE_RESCUES = 3;
+
+/** Argument values are shown to the model, not streamed to it: cap them. */
+const MAX_PARAM_CHARS = 400;
+
+/** The replacement that stays in model context where the envelope was. */
+export const RESCUE_NOTE =
+  "[pi] This reply was a tool call written as text, in a dialect Pi cannot execute, so the turn ended. " +
+  "The call is re-issued in the next message; nothing was run and nothing was lost.";
+
+export interface ForeignParameter {
+  name: string;
+  value: string;
+}
+
+export interface ForeignCall {
+  name: string;
+  parameters: ForeignParameter[];
+}
+
+export interface DetectedEnvelope {
+  /** `dsml` when DeepSeek's markers were present, `xml` for the plain tag dialect. */
+  dialect: "dsml" | "xml";
+  calls: ForeignCall[];
+  /** Prose the reply carried before the envelope, if any. */
+  lead: string;
+}
+
+/** A message shape, read defensively: this runs over whatever pi hands over. */
+interface ShellMessage {
+  role?: string;
+  content?: unknown;
+}
+
+export interface TurnShell {
+  outcome?: string;
+  toolResults?: readonly unknown[];
+  message?: ShellMessage;
+}
+
+export interface ToolSuggestion {
+  /** The real tool to use, when the written name is not one. */
+  tool: string | null;
+  /** How the name was wrong, when it was. */
+  note: string | null;
+}
+
+function blocksOf(content: unknown): Array<{ type?: string; text?: string }> {
+  return Array.isArray(content) ? (content as Array<{ type?: string; text?: string }>) : [];
+}
+
+/** The assistant's reply as text, without thinking or tool-call blocks. */
+export function replyText(message: ShellMessage | undefined): string {
+  return blocksOf(message?.content)
+    .filter((block) => block.type === "text" && typeof block.text === "string")
+    .map((block) => block.text as string)
+    .join("");
+}
+
+/** Whether the reply already carried a real tool call. */
+export function carriesToolCall(message: ShellMessage | undefined): boolean {
+  return blocksOf(message?.content).some((block) => block.type === "toolCall");
+}
+
+/** Remove DeepSeek's wrapper tokens, leaving the tag structure they wrap. */
+export function stripDsmlMarkers(text: string): string {
+  return text.replace(DSML_MARKER, "");
+}
+
+/** Cut a value off at the first closing envelope tag it runs into. */
+function clipEnvelopeTail(value: string): string {
+  const tail = ENVELOPE_TAIL.exec(value);
+  return (tail ? value.slice(0, tail.index) : value).trim();
+}
+
+const NAME_ATTRIBUTE = /\bname\s*=\s*["']([^"']*)["']/i;
+
+function parseParameters(body: string): ForeignParameter[] {
+  const open = /<\s*parameter\b([^>]*)>/gi;
+  const opened: Array<{ name: string; start: number; bodyStart: number }> = [];
+  for (let match = open.exec(body); match; match = open.exec(body)) {
+    const name = NAME_ATTRIBUTE.exec(match[1])?.[1]?.trim();
+    if (!name) continue;
+    opened.push({ name, start: match.index, bodyStart: match.index + match[0].length });
+  }
+  return opened.map((parameter, index) => {
+    const end = index + 1 < opened.length ? opened[index + 1].start : body.length;
+    const value = clipEnvelopeTail(body.slice(parameter.bodyStart, end)).slice(0, MAX_PARAM_CHARS);
+    return { name: parameter.name, value };
+  });
+}
+
+/** Every `<invoke name="…">` in the text, with its parameters in the order written. */
+export function recoverInvokes(text: string): ForeignCall[] {
+  const starts: number[] = [];
+  const open = /<\s*invoke\b/gi;
+  for (let match = open.exec(text); match; match = open.exec(text)) starts.push(match.index);
+
+  const calls: ForeignCall[] = [];
+  starts.forEach((start, index) => {
+    const segment = text.slice(start, index + 1 < starts.length ? starts[index + 1] : text.length);
+    const headerEnd = segment.indexOf(">");
+    if (headerEnd < 0) return;
+    const name = NAME_ATTRIBUTE.exec(segment.slice(0, headerEnd + 1))?.[1]?.trim();
+    if (!name) return;
+    const close = segment.slice(headerEnd + 1).search(/<\s*\/\s*invoke\s*>/i);
+    const body = close < 0 ? segment.slice(headerEnd + 1) : segment.slice(headerEnd + 1, headerEnd + 1 + close);
+    calls.push({ name, parameters: parseParameters(body) });
+  });
+  return calls;
+}
+
+/** Index of the first DSML marker in the original text, as an envelope start. */
+function firstMarkerIndex(text: string): number {
+  const match = DSML_PROBE.exec(text);
+  if (!match) return -1;
+  // The marker opens the tag, so the envelope starts at its `<`.
+  return text.slice(0, match.index).endsWith("<") ? match.index - 1 : match.index;
+}
+
+/**
+ * Find a tool-call envelope in an assistant reply, or null when there is none.
+ *
+ * Deliberately conservative, because a false positive edits a good reply out of
+ * context: an envelope has to sit outside a fenced code block, and the plain XML
+ * dialect additionally has to *end* the reply with a closing tag. DeepSeek's
+ * markers are accepted on their own — nothing else writes U+FF5C `DSML` U+FF5C,
+ * and the observed failures are degraded enough (`</parameter>` with no opener,
+ * `</calls>` with no `function_calls`) that requiring a well-formed envelope
+ * would reject the very case this exists for.
+ *
+ * Run over every assistant turn stored on this machine (1,152 session files,
+ * 105,685 turns, 13,007 of them carrying reply text) this rule found the three
+ * failures and nothing else: no false positive among ~13,000 replies.
+ */
+export function detectDsmlEnvelope(text: string): DetectedEnvelope | null {
+  if (!text) return null;
+  const normalized = stripDsmlMarkers(text);
+  const open = ENVELOPE_OPEN.exec(normalized);
+  const hasMarker = DSML_PROBE.test(text);
+  if (!open && !hasMarker) return null;
+
+  const start = open ? open.index : firstMarkerIndex(text);
+  if (start < 0) return null;
+  const lead = normalized.slice(0, start);
+  // A code fence before the envelope means the reply is explaining the format.
+  if ((lead.match(/```/g) ?? []).length % 2 === 1) return null;
+
+  const dialect = hasMarker ? "dsml" : "xml";
+  const calls = recoverInvokes(normalized.slice(start));
+  if (dialect === "xml") {
+    if (!ENVELOPE_CLOSE_AT_END.test(normalized)) return null;
+    if (calls.length === 0) return null;
+  }
+  return { dialect, calls, lead };
+}
+
+/**
+ * The envelope a completed turn failed to execute, or null.
+ *
+ * Every condition is one of the three facts the failing turns shared: `outcome:
+ * "completed"` with `stopReason: "stop"`, no tool result, and no tool call — the
+ * run believed the reply was finished.
+ */
+export function dsmlRescueFor(turn: TurnShell): DetectedEnvelope | null {
+  if (turn.outcome !== "completed") return null;
+  if ((turn.toolResults?.length ?? 0) > 0) return null;
+  if (turn.message?.role !== "assistant") return null;
+  if (carriesToolCall(turn.message)) return null;
+  return detectDsmlEnvelope(replyText(turn.message));
+}
+
+/** Edit distance, capped: only used to rank short tool names. */
+export function editDistance(a: string, b: string): number {
+  const left = a.toLowerCase();
+  const right = b.toLowerCase();
+  if (left === right) return 0;
+  let previous = Array.from({ length: right.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= left.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= right.length; j += 1) {
+      const cost = left[i - 1] === right[j - 1] ? 0 : 1;
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost);
+    }
+    previous = current;
+  }
+  return previous[right.length];
+}
+
+/**
+ * Whether a suggestion is close enough to be worth naming.
+ *
+ * Two bounds, because either one alone is wrong. Absolute: roughly a third of the
+ * written name, floor 2 — `codemap` for `codemode` is three edits of seven, and a
+ * two-edit floor would have rejected a misspelling that showed up in a real
+ * session. Relative: half the longer of the two names, so a short name cannot make
+ * two edits look close enough — without it, `ab` would be "corrected" to `cd`.
+ */
+function closeEnough(written: string, tool: string, score: number): boolean {
+  const absolute = Math.max(2, Math.ceil(written.length / 3));
+  const relative = Math.ceil(Math.max(written.length, tool.length) / 2);
+  return score <= absolute && score <= relative;
+}
+
+/**
+ * Resolve the written name against the tools that are actually active.
+ *
+ * The three observed failures wrote `codemod`, `codemap` and `codemodode` for
+ * `codemode`. A name pi does not know is worth saying out loud: the model then
+ * cannot re-issue the same misspelling and spend another turn on it.
+ */
+export function nearestTool(name: string, tools: readonly string[]): ToolSuggestion {
+  const exact = tools.find((tool) => tool === name);
+  if (exact) return { tool: exact, note: null };
+
+  const capitalised = tools.find((tool) => tool.toLowerCase() === name.toLowerCase());
+  if (capitalised) return { tool: capitalised, note: `tool names are case-sensitive, so \`${name}\` is not one` };
+
+  let best: { tool: string; score: number } | null = null;
+  for (const tool of tools) {
+    const score = editDistance(name, tool);
+    if (best === null || score < best.score) best = { tool, score };
+  }
+  if (best && closeEnough(name, best.tool, best.score)) {
+    return { tool: best.tool, note: `no tool is named \`${name}\`; the closest is \`${best.tool}\`` };
+  }
+  return { tool: null, note: `no tool is named \`${name}\`, and no active tool is close to it` };
+}
+
+/** The hidden corrective message: what was written, and what to do instead. */
+export function describeRescue(envelope: DetectedEnvelope, tools: readonly string[]): string {
+  const dialect = envelope.dialect === "dsml" ? "DeepSeek's DSML dialect" : "an XML tool-call envelope";
+  const lines: string[] = [
+    `Pi did not run anything in your last reply. The tool call was written as text in ${dialect} instead of ` +
+      `being sent through the tool channel, so Pi had nothing to execute and the turn ended. The text has been ` +
+      `removed from this conversation; no work was lost.`,
+    "",
+    "Re-issue that call now, as a real tool call. Do not re-plan, do not re-read files, and do not explain this " +
+      "message: the recovered call below is what you already decided.",
+  ];
+
+  if (envelope.calls.length === 0) {
+    lines.push("", "Nothing usable could be recovered from the text, so rebuild the call from what you were doing.");
+  } else {
+    lines.push("", "Recovered from the text:");
+    for (const call of envelope.calls) {
+      const suggestion = nearestTool(call.name, tools);
+      lines.push(suggestion.note ? `  - tool: \`${call.name}\` — ${suggestion.note}` : `  - tool: \`${call.name}\``);
+      for (const parameter of call.parameters) {
+        lines.push(`  - ${parameter.name}: ${JSON.stringify(parameter.value)}`);
+      }
+      if (suggestion.tool && suggestion.note) lines.push(`  - use \`${suggestion.tool}\` for it.`);
+    }
+  }
+
+  lines.push(
+    "",
+    "Never write a tool call as markup in your reply: Pi executes tool calls, not text. If a call is still the " +
+      "right thing to do, make it exactly as recovered above.",
+  );
+  return lines.join("\n");
 }
 
 /** Read DeepInfra's current effective rate for our checkpoint, if reachable. */
@@ -832,6 +1148,100 @@ export default function (pi: ExtensionAPI) {
     if (!usage) return;
     const tokens = (usage.input ?? 0) + (usage.cacheRead ?? 0);
     if (tokens > 0) promptTokens = tokens;
+  });
+
+  // ---- a tool call written as text ---------------------------------------
+  // The repair for the dialect described above the module-level helpers: the
+  // reply is true text but should have been a tool call, so the turn is both
+  // empty and over. Editing the text out and asking for the call again is the
+  // only move a hook has — see the section comment for why it cannot simply run
+  // the call itself.
+
+  // Consecutive rescues, so a model stuck in the dialect cannot keep the session
+  // alive forever. Progress, a user message, or a new session restores the budget.
+  let rescuesInRow = 0;
+  let gaveUpRescuing = false;
+  let rescuedThisSession = 0;
+  let lastRescue: { dialect: string; names: string } | null = null;
+
+  const resetRescueBudget = () => {
+    rescuesInRow = 0;
+    gaveUpRescuing = false;
+  };
+
+  pi.on("session_start", () => {
+    resetRescueBudget();
+    rescuedThisSession = 0;
+    lastRescue = null;
+  });
+  // A new instruction is a fresh budget: the user is watching, not a runaway loop.
+  pi.on("input", resetRescueBudget);
+
+  pi.on("turn_end", async (event, ctx) => {
+    const envelope = dsmlRescueFor(event as unknown as TurnShell);
+    if (!envelope) {
+      // Progress, or a reply with nothing wrong with it: the next slip is a slip.
+      resetRescueBudget();
+      return undefined;
+    }
+
+    if (rescuesInRow >= MAX_CONSECUTIVE_RESCUES) {
+      if (!gaveUpRescuing) {
+        gaveUpRescuing = true;
+        const what = envelope.calls.map((call) => call.name).join(", ") || "an unnamed call";
+        console.error(
+          `deepseek: giving up on ${what} after ${MAX_CONSECUTIVE_RESCUES} ` +
+            `${envelope.dialect} envelopes in a row; the turn ends here`,
+        );
+        if (ctx.hasUI) {
+          ctx.ui.notify(
+            `deepseek: giving up after ${MAX_CONSECUTIVE_RESCUES} malformed tool calls in a row. ` +
+              `The model keeps writing ${envelope.dialect} envelopes as text; send a message to restart, or switch model.`,
+            "warning",
+          );
+        }
+      }
+      return undefined;
+    }
+
+    rescuesInRow += 1;
+    rescuedThisSession += 1;
+    lastRescue = {
+      dialect: envelope.dialect,
+      names: envelope.calls.map((call) => call.name).join(", ") || "(none)",
+    };
+    const tools = pi.getActiveTools();
+    if (ctx.hasUI) {
+      const what = envelope.calls.map((call) => call.name).join(", ") || "an unnamed call";
+      ctx.ui.notify(`deepseek: ${what} was written as ${envelope.dialect} text; asked for a real call`, "warning");
+    }
+
+    return {
+      entries: [
+        ...event.entries,
+        { type: "context_edit", targetId: event.messageEntryId, replacement: RESCUE_NOTE },
+        {
+          type: "custom_message",
+          customType: "deepseek-text-tool-call",
+          content: describeRescue(envelope, tools),
+          display: false,
+        },
+      ],
+      // The point of the repair: the turn pi read as finished is not finished.
+      continue: true,
+    };
+  });
+
+  pi.registerCommand("deepseek-text-tool-call", {
+    description: "Report tool calls that arrived as DeepSeek DSML text this session, and how they were rescued",
+    handler: async (_args, ctx) => {
+      if (rescuedThisSession === 0) {
+        ctx.ui.notify("deepseek: no tool call has arrived as text this session.", "info");
+        return;
+      }
+      const last = lastRescue ? ` Last: \`${lastRescue.names}\` as ${lastRescue.dialect}.` : "";
+      ctx.ui.notify(`deepseek: ${rescuedThisSession} malformed tool call(s) rescued.${last}`, "info");
+    },
   });
 
   // Extensions are rebound per session; drop session-scoped state and timer.
