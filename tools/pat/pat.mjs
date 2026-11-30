@@ -366,6 +366,13 @@ async function cmdCheck(positional, flags) {
         console.log(dim(`  renew, then: pat set ${row.id} && pat sync`));
       }
     }
+    // A canary that could not reach the host has not judged the token. Say so:
+    // without the reason, 'unknown' and 'dead' look identical in the table.
+    const undecided = rows.filter((row) => row.canaryDetail && row.canary !== 'ok' && row.canary !== 'skipped');
+    if (undecided.length) {
+      console.log('');
+      for (const row of undecided) console.log(`${dim('·')} ${row.id}: canary ${row.canary} — ${row.canaryDetail}`);
+    }
   }
   return commands.attention(rows).length ? EXIT.attention : EXIT.ok;
 }
