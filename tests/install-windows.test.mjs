@@ -55,6 +55,11 @@ function fixture(t) {
   // rebuild.ps1 refuses to run without its entry point; the argument plumbing is
   // what these tests assert, so a stub is enough.
   fs.writeFileSync(path.join(repo, 'pi-bolt/rebuild.mjs'), '// stub for the tests\n');
+  // install.ps1 calls these by path; a fixture without them reports a skip
+  // instead of running the same rule install.sh runs.
+  fs.mkdirSync(path.join(repo, 'scripts'), { recursive: true });
+  fs.copyFileSync(path.join(source, 'scripts/subagents-seed-sync.mjs'),
+    path.join(repo, 'scripts/subagents-seed-sync.mjs'));
 
   // npm.cmd lives beside node.exe, so putting node's directory on PATH also puts
   // the *real* npm on it — and after-update.ps1 repairs the pi-web-access build
@@ -207,6 +212,33 @@ test('a second run is a no-op that keeps a machine-owned edit', { skip }, (t) =>
   // never replaced: the run is idempotent, not merely non-fatal.
   assert.deepEqual(f.backups().filter((p) => p.endsWith('settings.json')), [],
     'a machine-owned file must be kept, not backed up and replaced');
+});
+
+test('a seeded subagents.json picks up the shared keys, never a model', { skip }, (t) => {
+  const f = fixture(t);
+  // The seed every other machine pulls carries the Antigravity backend switch.
+  fs.writeFileSync(path.join(f.repo, 'dot-pi/agent/subagents.json'), JSON.stringify({
+    agy: false,
+    showModel: true,
+    agentOverrides: { Explore: { enabled: true } },
+  }));
+  const live = path.join(f.home, '.pi/agent/subagents.json');
+  fs.mkdirSync(path.dirname(live), { recursive: true });
+  fs.writeFileSync(live, JSON.stringify({
+    showModel: false,
+    agentOverrides: { Explore: { model: 'machine/only', thinking: 'low' } },
+  }));
+
+  assert.match(f.ok(f.install(['-DryRun']), 'dry run'), /would add\s+agy = false/);
+  assert.equal(JSON.parse(fs.readFileSync(live, 'utf8')).agy, undefined, 'a dry run changes nothing');
+
+  f.ok(f.install(), 'install');
+  const result = JSON.parse(fs.readFileSync(live, 'utf8'));
+  assert.equal(result.agy, false, 'the switch must reach a machine that already installed');
+  assert.equal(result.showModel, false, 'an explicit value outranks the seed');
+  assert.deepEqual(result.agentOverrides.Explore,
+    { model: 'machine/only', thinking: 'low', enabled: true },
+    'the enable flag is shared, the model is machine-owned');
 });
 
 test('a pre-existing real file is moved aside, never deleted', { skip }, (t) => {

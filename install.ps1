@@ -479,6 +479,17 @@ if (Test-Path -LiteralPath $overlayScript) {
 }
 
 Write-Output ''
+Write-Output 'Shared keys in an existing subagents.json (additive; per-agent models untouched):'
+$subagentsSeedSync = Join-Path $Repo 'scripts/subagents-seed-sync.mjs'
+if (Test-Path -LiteralPath $subagentsSeedSync) {
+  $seedSyncArgs = @($subagentsSeedSync, '--repo', $Repo, '--home', $HomeDir)
+  if ($Mode -eq 'dry-run') { $seedSyncArgs += '--dry-run' }
+  & node @seedSyncArgs
+} else {
+  Write-Line 'skip' 'no scripts/subagents-seed-sync.mjs in this clone'
+}
+
+Write-Output ''
 Write-Output 'Plugins directory (settings.json references plugins/<name>):'
 Invoke-Link 'plugins' (Join-Path $HomeDir '.pi\agent\plugins')
 

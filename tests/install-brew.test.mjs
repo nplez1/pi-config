@@ -40,10 +40,14 @@ function fixture(t, { brew = true, fd = false, rg = false, failure = false, noIn
   fs.copyFileSync(installer, path.join(repo, 'install.sh'));
   fs.writeFileSync(path.join(repo, 'patches/model-picker.mjs'), '');
   // The stale-package prune install.sh calls by path; without it every run prints
-  // the fallback skip instead of pruning.
+  // the fallback skip instead of pruning. The subagents seed sync is called the
+  // same way, so a fixture without it would report a skip rather than prove the
+  // wiring.
   fs.mkdirSync(path.join(repo, 'scripts'), { recursive: true });
-  fs.copyFileSync(fileURLToPath(new URL('../scripts/prune-stale.mjs', import.meta.url)),
-    path.join(repo, 'scripts/prune-stale.mjs'));
+  for (const name of ['prune-stale.mjs', 'subagents-seed-sync.mjs']) {
+    fs.copyFileSync(fileURLToPath(new URL(`../scripts/${name}`, import.meta.url)),
+      path.join(repo, 'scripts', name));
+  }
   for (const name of ['settings.json', 'subagents.json']) {
     fs.writeFileSync(path.join(repo, 'dot-pi/agent', name), '{}\n');
   }
@@ -232,6 +236,36 @@ posix('moves the todo extension to the prebuilt bundle and clears the old overla
 
   f.run();
   assert.deepEqual(JSON.parse(fs.readFileSync(live)), result);
+});
+
+posix('a seeded subagents.json picks up the seed\'s shared keys, never a model', t => {
+  const f = fixture(t, { fd: true, rg: true });
+  // The seed is what every other machine pulls: the Antigravity backend switch is
+  // a fleet-wide decision, so it lives here rather than in each live file.
+  fs.writeFileSync(path.join(f.repo, 'dot-pi/agent/subagents.json'), JSON.stringify({
+    agy: false,
+    showModel: true,
+    agentOverrides: { Explore: { enabled: true } },
+  }));
+  const live = path.join(f.home, '.pi/agent/subagents.json');
+  fs.mkdirSync(path.dirname(live), { recursive: true });
+  // A machine that already seeded the file, with its own display choice and its
+  // own per-agent model.
+  fs.writeFileSync(live, JSON.stringify({
+    showModel: false,
+    agentOverrides: { Explore: { model: 'machine/only', thinking: 'low' } },
+  }));
+
+  assert.match(f.run('--dry-run'), /would add\s+agy = false/);
+  assert.equal(JSON.parse(fs.readFileSync(live, 'utf8')).agy, undefined, 'a dry run changes nothing');
+
+  f.run();
+  const result = JSON.parse(fs.readFileSync(live, 'utf8'));
+  assert.equal(result.agy, false, 'the switch must reach a machine that already installed');
+  assert.equal(result.showModel, false, 'an explicit value outranks the seed');
+  assert.deepEqual(result.agentOverrides.Explore,
+    { model: 'machine/only', thinking: 'low', enabled: true },
+    'the enable flag is shared, the model is machine-owned');
 });
 
 posix('capture and uninstall never invoke brew, even with missing commands', t => {

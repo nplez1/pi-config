@@ -42,16 +42,25 @@ review, unblock or any automated task — ask for it by name.
 
 ### Antigravity (`agy/*`), the second external backend
 
+**Switched off in the seed for now.** `dot-pi/agent/subagents.json` carries
+`"agy": false`, and both installers sync that key into a machine that already
+seeded the file, so nothing here drives the `agy` CLI from a subagent. The
+backend bills a Google account, and a ban there would reach the mailbox behind
+it — not a risk worth taking for a subagent harness. Antigravity is used
+directly instead.
+
+To bring the backend back: drop the key from the seed (or set it `true`) and
+rerun the installer; a live file that sets `agy` explicitly keeps its own answer
+either way. The `AGENTS.md` shorthand for the five `agy/*` models is stripped
+for the duration and comes back with it.
+
 Google's models are not served through pi, but the Antigravity CLI can drive them
 headlessly, so `pi-subagents` runs `agy/neon`, `agy/carbon`, `agy/hydrogen`,
 `agy/opus` and `agy/sonnet` the way it runs `claude/*`: a subagent whose model
 carries that prefix is executed by the `agy` binary, and everything else about the
 spawn — widget, viewer, transcript, accounting, resume, structured output, worktree
 isolation — is unchanged. The spec names the model, so unlike a pi-served ID it
-needs no role indirection and means the same thing on every machine. A bare
-**Neon**, **Carbon** or **Hydrogen** in a request means `agy/neon`, `agy/carbon`
-or `agy/hydrogen`; a bare **Opus** or **Sonnet** goes through the roles file.
-It is billed
+needs no role indirection and means the same thing on every machine. It is billed
 against a Google AI Pro quota rather than per token — though a session driven
 through an Antigravity *agent file* is billed at 4x there (reported through
 `agy acp` and closed upstream as intentional; our own print-mode test measured
@@ -99,10 +108,15 @@ node scripts/settings-overlay.mjs --repo . --home ~ --dry-run
 
 `capture` always deletes the account keys listed above before writing the seed,
 so they cannot leak into the repo. The shared keys travel back the other way
-too: `install.sh` additively syncs them into an existing machine-owned file
-(missing top-level keys, new `packages` entries, new `enabled` flags), so a seed
-edit reaches a machine that has already run the install — while never touching a
-model choice that machine made locally.
+too: `install.sh` additively syncs them into an existing machine-owned
+`settings.json` (missing top-level keys, new `packages` entries), and
+[`scripts/subagents-seed-sync.mjs`](scripts/subagents-seed-sync.mjs) does the
+same for `subagents.json` from **both** installers — missing display keys, the
+`agy` backend switch, new `enabled` flags, never a per-agent `model`/`thinking` —
+so a seed edit reaches a machine that has already run the install, while never
+touching a model choice that machine made locally. An explicit value in the live
+file always wins over the seed's, so a machine that deliberately switched a
+backend back on keeps it.
 
 ### When a package leaves this repo
 

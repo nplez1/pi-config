@@ -548,55 +548,15 @@ fi
 
 echo
 echo "Shared keys in an existing subagents.json (additive; per-agent models untouched):"
-node - "$REPO" "$HOME" "$MODE" <<'NODE' || echo "  SKIP     needs node on PATH"
-const fs = require("node:fs");
-const path = require("node:path");
-const [repo, home, mode] = process.argv.slice(2);
-const livePath = path.join(home, ".pi/agent/subagents.json");
-const seedPath = path.join(repo, "dot-pi/agent/subagents.json");
-if (!fs.existsSync(livePath) || !fs.existsSync(seedPath)) {
-  console.log("  skip     no subagents.json to sync");
-  process.exit(0);
-}
-const live = JSON.parse(fs.readFileSync(livePath, "utf8"));
-const seed = JSON.parse(fs.readFileSync(seedPath, "utf8"));
-const changes = [];
-// The file is seeded once and never overwritten, so without this the shared keys
-// `capture` publishes would only ever travel repo <- machine, never back.
-for (const key of ["showModel", "showCost", "widgetMode"]) {
-  if (key in seed && live[key] === undefined) {
-    live[key] = seed[key];
-    changes.push(`${key} (new)`);
-  }
-}
-// An agent's enable flag is shared; its model and thinking level are this
-// machine's account choice, so only `enabled` is ever filled in — never a model.
-// The file is hand-editable, so anything malformed is left exactly as it is
-// rather than crashing the install or being silently rewritten.
-const isPlain = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-if (!isPlain(live.agentOverrides)) live.agentOverrides = {};
-const liveOverrides = live.agentOverrides;
-for (const [name, seedOverride] of Object.entries(
-  isPlain(seed.agentOverrides) ? seed.agentOverrides : {},
-)) {
-  const enabled = isPlain(seedOverride) ? seedOverride.enabled : undefined;
-  if (enabled === undefined) continue;
-  const existing = liveOverrides[name];
-  if (existing === undefined) {
-    liveOverrides[name] = { enabled };
-    changes.push(`agentOverrides.${name}.enabled = ${enabled} (new agent)`);
-  } else if (isPlain(existing) && existing.enabled === undefined) {
-    existing.enabled = enabled;
-    changes.push(`agentOverrides.${name}.enabled = ${enabled}`);
-  }
-}
-if (!changes.length) {
-  console.log("  ok       already carries every shared key");
-  process.exit(0);
-}
-for (const c of changes) console.log(`  ${mode === "dry-run" ? "would add" : "added   "} ${c}`);
-if (mode !== "dry-run") fs.writeFileSync(livePath, JSON.stringify(live, null, 2) + "\n");
-NODE
+# The rule lives in scripts/subagents-seed-sync.mjs so the Windows port runs the
+# same one: `agy` is a backend switch the seed owns, and a machine that already
+# seeded this file would otherwise never hear about it.
+if [ -f "$REPO/scripts/subagents-seed-sync.mjs" ]; then
+  node "$REPO/scripts/subagents-seed-sync.mjs" --repo "$REPO" --home "$HOME" --mode "$MODE" \
+    || echo "  SKIP     sync not applied"
+else
+  echo "  skip     no scripts/subagents-seed-sync.mjs in this clone"
+fi
 
 echo
 echo "Plugins directory (settings.json references plugins/<name>):"
