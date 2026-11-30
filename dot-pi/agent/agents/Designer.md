@@ -3,6 +3,7 @@ name: Designer
 description: 'Read-only design specialist for turning an explicit design request into an architecture, affected-file map, risks, trade-offs, and a verification plan before implementation.'
 tools: read, bash, grep, find, ls, ext:builtin:codemode, ext:fast-search
 thinking: high
+mode: true
 prompt_mode: replace
 inheritProjectContext: true
 inheritSkills: false

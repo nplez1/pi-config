@@ -12,7 +12,8 @@
     "plugins/pi-todo-bundle",
     "plugins/pi-smart-compaction",
     "plugins/pi-vcc",
-    "npm:pi-system-one@1.3.4"
+    "npm:pi-system-one@1.3.4",
+    "plugins/pi-modes"
   ],
   "piBolt": {
     "packages": [

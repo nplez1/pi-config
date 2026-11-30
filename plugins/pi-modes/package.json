@@ -1,0 +1,28 @@
+{
+  "name": "pi-modes",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Primary-agent modes for pi: apply an agent role (Designer, Plan, Explore, …) to the session you are already in, instead of only to a subagent.",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-extension",
+    "agent",
+    "mode"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit --allowImportingTsExtensions --skipLibCheck --module preserve --moduleResolution bundler --target ES2022 --types node src/index.ts"
+  }
+}

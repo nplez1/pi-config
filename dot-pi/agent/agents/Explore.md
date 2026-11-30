@@ -3,6 +3,7 @@ description: "Fast read-only search agent for locating code. Use it to find file
 display_name: Explore
 tools: read, bash, grep, find, ls, ext:builtin:codemode, ext:fast-search
 prompt_mode: replace
+mode: true
 ---
 
 # CRITICAL: READ-ONLY MODE - NO FILE MODIFICATIONS

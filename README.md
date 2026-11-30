@@ -169,6 +169,53 @@ need the same re-apply, and the provider IDs belong in
 `~/.config/pi-config/model-roles.json` (see
 `dot-config/pi-config/model-roles.machine.example.json`).
 
+## Primary-agent modes — the session becomes the role
+
+A role used to be a subagent-only idea: a `.md` file with a description, a tool
+set, a thinking level and a prompt, spawnable through `Agent`. `plugins/pi-modes`
+reads the same files and applies one to the session you are already in —
+`Designer`, `Plan`, `Explore` — so one file describes both the subagent and the
+mode.
+
+```sh
+/mode                 # pick from every mode, plus `off`
+/mode plan            # switch directly (case-insensitive, aliases work)
+/mode off             # restore the tools and thinking level you had before
+pi --agent-mode plan  # start in one
+```
+
+The flag is `--agent-mode`, not `--mode`: pi already owns `--mode` for the output
+interface. `cmd+shift+left`/`right` cycles modes where the terminal delivers
+`cmd` (the Kitty keyboard protocol — Kitty, Ghostty, WezTerm, foot, iTerm2 in
+kitty mode); `ctrl+shift+left`/`right` does the same everywhere else. The footer
+shows `mode:Plan`.
+
+A file opts in with `mode: true` (or `mode: design` for an alias), and opts out
+with `mode: false`; a file without the key stays a subagent only. `Plan` has no
+file — it ships built in, because pi-subagents embeds that agent and a primary
+mode has a different job: a subagent hands a plan back to its caller, a session in
+Plan mode works on the plan with you and stops before implementing.
+
+What a mode deliberately does not do:
+
+- **It does not change the model.** `Plan` in `subagents.json` is `claude/opus`,
+  and a mode switch must not bill that tier as a side effect — use `/model`.
+- **`tools:` does not mean what it means for a subagent.** Omitting it leaves the
+  live tool set alone instead of replacing it with the built-in default: a session
+  is full of extension tools (todo, vcc, goal) that a role must not evacuate.
+- **It does not reset the conversation.** The prompt and the tool set change
+  around the shared context, and the mode is recorded in the session, so `/resume`,
+  a fork and `/tree` come back in it.
+
+A mode whose resolved tools exclude both `edit` and `write` is enforced as
+read-only. `codemode` stays available — it is how read-only sweeps work — so the
+prompt rules out `tools.write`/`tools.edit` inside a script, which is the one path
+a tool set cannot close.
+
+Full reference, including the frontmatter table and the tool-selector syntax:
+[`plugins/pi-modes/README.md`](plugins/pi-modes/README.md). Tests:
+`node --test tests/pi-modes.test.mjs`.
+
 ## Layout
 
 The tree mirrors `$HOME`; a `dot-X/` directory maps to `~/.X/`.
@@ -196,6 +243,7 @@ dot-agents/
   skills/find-skills/             -> ~/.agents/skills/find-skills   (symlinked)
 plugins/                          -> ~/.pi/agent/plugins   (git submodules)
   pi-subagents/  pi-todo/  pi-smart-compaction/  pi-codex-goal/  pi-vcc/
+  pi-modes/                       primary-agent modes (/mode); not a submodule — this repo's own
   pi-todo-bundle/                 generated: Bun/Node bundle of pi-todo/, both runtimes load it
 pi-bolt/                          -> ~/.pi/agent/pi-bolt-bundles
   rebuild.sh / rebuild.mjs        the staleness check and bundle rebuild driver
