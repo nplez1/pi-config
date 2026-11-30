@@ -48,13 +48,16 @@ headlessly, so `pi-subagents` runs `agy/neon`, `agy/carbon`, `agy/hydrogen`,
 carries that prefix is executed by the `agy` binary, and everything else about the
 spawn — widget, viewer, transcript, accounting, resume, structured output, worktree
 isolation — is unchanged. The spec names the model, so unlike a pi-served ID it
-needs no role indirection and means the same thing on every machine. It is billed
+needs no role indirection and means the same thing on every machine. A bare
+**Neon**, **Carbon** or **Hydrogen** in a request means `agy/neon`, `agy/carbon`
+or `agy/hydrogen`; a bare **Opus** or **Sonnet** goes through the roles file.
+It is billed
 against a Google AI Pro quota rather than per token — though a session driven
 through an Antigravity *agent file* is billed at 4x there (reported through
 `agy acp` and closed upstream as intentional; our own print-mode test measured
-~1x per token, so this backend avoids it defensively), which is why it does not
-use one. Steering works (`PreInvocation`
-hook injection, so it lands when the tool in flight finishes), and so does
+~1x per token, but this backend avoids agent files defensively).
+Steering works (`PreInvocation` hook injection, so it lands when the tool in
+flight finishes), and so does
 `max_turns` — a wrap-up steer at the limit, a hard stop `graceTurns` later.
 Details, the flag mapping and the
 `"agy": false` switch live in
