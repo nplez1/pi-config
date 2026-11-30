@@ -294,7 +294,7 @@ export async function checkTokens({ ctx, ids = [], warnDays = DEFAULT_WARN_DAYS,
     rows.push({
       id: token.id,
       var: meta?.var || token.var,
-      expires: expiry.known ? expiry.expires.toISOString().slice(0, 10) : null,
+      expires: expiry.expires ? expiry.expires.toISOString().slice(0, 10) : null,
       daysLeft: expiry.known ? expiry.daysLeft : null,
       days: describeDaysLeft(expiry),
       canary: probe.state,
@@ -665,7 +665,7 @@ export function statusRows(ctx) {
       updatedBy: meta?.updated_at ? meta.updated_by || '?' : '',
       updatedAt: meta?.updated_at ?? '',
       days: describeDaysLeft(expiry),
-      expires: expiry.known ? expiry.expires.toISOString().slice(0, 10) : null,
+      expires: expiry.expires ? expiry.expires.toISOString().slice(0, 10) : null,
       state: meta ? (meta.removed ? 'removed' : expiry.state) : 'missing',
       renewUrl: token.renewUrl ?? '',
     });
@@ -743,8 +743,12 @@ export function doctor(ctx, { probe = false } = {}) {
   });
   add('values stored', withoutValue.length ? 'warn' : 'ok', withoutValue.length ? `no value yet: ${withoutValue.map((t) => t.id).join(', ')}` : 'every token has a value');
 
-  const incomplete = ctx.inventory.tokens.filter((token) => !token.renewUrl || !token.ttlDays || !token.issued);
-  add('renewal metadata', incomplete.length ? 'warn' : 'ok', incomplete.length ? `missing renew_url/ttl_days/issued: ${incomplete.map((t) => t.id).join(', ')}` : 'renew_url + ttl + issued recorded');
+  // A non-expiring token satisfies the renewal contract with renew_url alone:
+  // there is no TTL to record, and `issued` exists only to anchor one.
+  const incomplete = ctx.inventory.tokens.filter(
+    (token) => !token.renewUrl || (!token.noExpiry && (!token.ttlDays || !token.issued)),
+  );
+  add('renewal metadata', incomplete.length ? 'warn' : 'ok', incomplete.length ? `missing renew_url/ttl_days/issued: ${incomplete.map((t) => t.id).join(', ')}` : `renew_url recorded${ctx.inventory.tokens.some((t) => t.noExpiry) ? ' (+ no_expiry for the non-lapsing ones)' : ' + ttl + issued'}`);
 
   const tagged = ctx.inventory.tokens.filter((token) => token.onlyOn.length);
   const tagWarn = tagged.length && !ctx.tags.length;

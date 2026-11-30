@@ -11,6 +11,10 @@ import { DEFAULT_WARN_DAYS } from './config.mjs';
 const DAY_MS = 86_400_000;
 
 export function expiryInfo(token, now = new Date()) {
+  // A token documented as non-expiring has no deadline to derive. That is a
+  // *known* state, not missing metadata — reporting it as 'unknown' would nag
+  // forever and bury the tokens that genuinely lack a TTL.
+  if (token.noExpiry) return { known: true, never: true, expires: null, daysLeft: Infinity };
   if (!token.issued || !Number.isFinite(token.ttlDays)) return { known: false, state: 'unknown' };
   const issuedMs = Date.parse(token.issued.length === 10 ? `${token.issued}T00:00:00Z` : token.issued);
   if (Number.isNaN(issuedMs)) return { known: false, state: 'unknown' };
@@ -22,6 +26,7 @@ export function expiryInfo(token, now = new Date()) {
 export function expiryState(token, { warnDays = DEFAULT_WARN_DAYS, now = new Date() } = {}) {
   const info = expiryInfo(token, now);
   if (!info.known) return { ...info, state: 'unknown' };
+  if (info.never) return { ...info, state: 'ok' };
   if (info.daysLeft < 0) return { ...info, state: 'expired' };
   if (info.daysLeft <= warnDays) return { ...info, state: 'expiring' };
   return { ...info, state: 'ok' };
@@ -87,6 +92,7 @@ export function needsAttention(state) {
 }
 
 export function describeDaysLeft(expiry) {
+  if (expiry.never) return 'never';
   if (!expiry.known) return 'unknown';
   if (expiry.daysLeft < 0) return `${Math.abs(expiry.daysLeft)}d ago`;
   if (expiry.daysLeft === 0) return 'today';

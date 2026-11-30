@@ -120,6 +120,7 @@ const INVENTORY_TEMPLATE = `# pat — token inventory: metadata only, never valu
 # how       = "Fine-grained PAT · scopes repo, read:org · 2FA prompt"
 # ttl_days  = 60
 # issued    = "2026-10-14"
+# no_expiry = true            # instead of ttl_days/issued, for a token that never lapses
 # only_on   = ["work"]        # host tags allowed to hold it; empty = everywhere
 # consumers = ["orca worktree env", "skill:pr-review"]
 # check     = { kind = "http", method = "GET", url = "https://api.github.com/user" }
@@ -195,6 +196,7 @@ export function loadInventory(home) {
       how: nonEmptyString(row.how) ?? '',
       ttlDays: Number.isFinite(row.ttl_days) ? row.ttl_days : null,
       issued: nonEmptyString(row.issued) ?? null,
+      noExpiry: row.no_expiry === true,
       onlyOn: stringList(row.only_on),
       consumers: stringList(row.consumers),
       check: normalizeCheck(row.check, id),
@@ -276,9 +278,11 @@ export function renderTokenStanza(token) {
     `owner     = ${tomlString(token.owner ?? '')}`,
     `renew_url = ${tomlString(token.renewUrl ?? '')}`,
     `how       = ${tomlString(token.how ?? '')}`,
-    `ttl_days  = ${token.ttlDays ?? 30}`,
-    `issued    = ${tomlString(token.issued ?? today())}`,
   ];
+  // A non-expiring token records no deadline: emitting `ttl_days = 30` for it
+  // would invent a 30-day expiry that the provider never promised.
+  if (token.noExpiry) lines.push('no_expiry = true');
+  else lines.push(`ttl_days  = ${token.ttlDays ?? 30}`, `issued    = ${tomlString(token.issued ?? today())}`);
   if (token.onlyOn?.length) lines.push(`only_on   = ${tomlArray(token.onlyOn)}`);
   if (token.consumers?.length) lines.push(`consumers = ${tomlArray(token.consumers)}`);
   return `${lines.join('\n')}\n`;
