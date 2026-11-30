@@ -917,7 +917,7 @@ Four things touch compaction, and they are deliberately on different halves of i
 | Component | Decides | Hook |
 | --- | --- | --- |
 | `plugins/pi-vcc` | **how** every compaction is summarized | returns a compaction from `session_before_compact`; adds `vcc_recall` over the raw session file |
-| `plugins/pi-smart-compaction` | **when** an idle session is worth compacting on resume | `input` gate + `ctx.compact()`; no summarizer of its own |
+| `plugins/pi-smart-compaction` | **when** an idle session is worth compacting on resume | `input` gate + `ctx.compact()`; no summarizer of its own; declines when pi has nothing to summarize |
 | `dot-pi/agent/extensions/copilot.ts` | whether a pre-route check may compact at all | returns `{cancel}` on a `fusion/standard` session before a model was routed; manual `/compact` passes through |
 | `plugins/pi-codex-goal` | what a goal loop's control messages look like | filters `preparation` in the same hook, returns no compaction |
 
@@ -945,7 +945,12 @@ there is no model call to fail or skip.
 
 Per-compaction cost falls out of this: smart-compaction still chooses *not* to
 compact a warm cache or a small context, and when it does compact, the summary
-costs no model call.
+costs no model call. It also declines the attempt when pi would have nothing to
+summarize (`compaction.keepRecentTokens`), because pi refuses that before any
+`session_before_compact` hook runs and the UI shows the refusal as a red
+`Compaction failed: Nothing to compact (session too small)` line — the check
+reads pi's own settings through `SettingsManager`, so a project or per-model
+`keepRecentTokens` override is honoured.
 
 **`skipCustomTypes` must name `pi-codex-goal`.** pi-vcc builds its own cut from
 `branchEntries`, so it never reads `preparation.messagesToSummarize` — which is
