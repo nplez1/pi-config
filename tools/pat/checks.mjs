@@ -32,6 +32,22 @@ export function expiryState(token, { warnDays = DEFAULT_WARN_DAYS, now = new Dat
   return { ...info, state: 'ok' };
 }
 
+// curl exit codes that mean "the token was never judged": name resolution,
+// connection, timeout, TLS and truncated-reply failures. A host that is off the
+// corp network hits these, and calling that `invalid` is both wrong and the
+// dangerous direction — it invites re-issuing a credential that works fine.
+const TRANSPORT_EXIT_CODES = new Set([6, 7, 28, 35, 51, 52, 56, 60]);
+const TRANSPORT_REASONS = {
+  6: 'could not resolve host (off the corp network?)',
+  7: 'could not connect to host',
+  28: 'operation timed out',
+  35: 'TLS handshake failed',
+  51: 'peer certificate rejected',
+  52: 'empty reply from server',
+  56: 'connection reset while receiving',
+  60: 'peer certificate not trusted',
+};
+
 /** Ask the provider (or a local command) whether this token still works. */
 export async function canary(token, value, { timeoutMs = 10_000 } = {}) {
   const check = token.check ?? { kind: 'none' };
@@ -46,6 +62,9 @@ export async function canary(token, value, { timeoutMs = 10_000 } = {}) {
     });
     if (result.status === 0) return { state: 'ok', detail: 'command exited 0' };
     const detail = (result.stderr || result.stdout || `exit ${result.status}`).trim().split('\n')[0];
+    if (TRANSPORT_EXIT_CODES.has(result.status)) {
+      return { state: 'unknown', detail: `${TRANSPORT_REASONS[result.status]} (exit ${result.status})` };
+    }
     return { state: 'invalid', detail: detail || `exit ${result.status}` };
   }
 
