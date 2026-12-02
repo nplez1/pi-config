@@ -1050,6 +1050,49 @@ text. Config is re-read per result, so an edit applies on the next call —
 
 Tests: `node --test tests/output-cap.test.mjs`.
 
+## Codemode wrappers — one call dressed as a batch
+
+`extensions/codemode-nudge.ts`, measured by `scripts/codemode-audit.mjs`. Across all
+818 recorded sessions: 357 `codemode` scripts, and **94 of them wrapped exactly one
+tool call** — 83 a lone `tools.bash`, 10 a lone `tools.read`, 1 a lone `tools.edit`.
+60 of those 94 came from a single session, which never called `bash` at all and ran
+17 wrappers in a row.
+A wrapper is always a loss: the same content, plus a sandbox hop and ~170 tokens of
+JavaScript, and not one turn saved.
+
+The directive already said "keep a plain `bash` call when it really is one command",
+and it did not hold, because a rule in a prompt competes with every other rule in the
+prompt. So the offence is answered where it happens: the offending script's **own
+result** carries one short line naming the call it wrapped, the tool that call should
+have been, and how often this session has done it. Nothing is blocked and nothing is
+re-run — a correction that costs a turn would spend the thing it is trying to save.
+
+| case | action |
+|---|---|
+| one `tools.<name>(` call site, no batching, no work on the result | note appended to that result |
+| `Promise.all*`, `.map(`, `forEach`, `for`, `while`, a function | left alone — that is a batch |
+| `JSON.parse`, `filter`, `reduce`, `split`, `match`, `join`, `store`/`load` | left alone — that is computation over a result |
+| a nested call (`parentToolCallId`) | left alone — the script around it already batched |
+| disabled, or past the per-session budget | silent |
+
+Config is re-read per result — `~/.config/pi-codemode-nudge/config.json`
+(`PI_CODEMODE_NUDGE_CONFIG` overrides the path):
+
+```json
+{ "enabled": true, "maxNotesPerSession": 10 }
+```
+
+The budget exists because after ten notes the reminder has plainly not landed, and
+more of them only cost context. `codemode-audit.mjs` re-takes the measurement against
+the same classifier the extension uses, so a prompt or nudge change is judged instead
+of assumed:
+
+```bash
+node scripts/codemode-audit.mjs --since 2026-12-01   # or --json, --sessions <dir>
+```
+
+Tests: `node --test tests/codemode-nudge.test.mjs tests/codemode-audit.test.mjs`.
+
 ## Loop guards — the turns that buy nothing
 
 Three extensions that came out of auditing 785 session files (62.8k assistant

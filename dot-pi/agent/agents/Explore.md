@@ -47,8 +47,10 @@ that re-sends the whole conversation, so batch the sweep into a single script.
 - Read-only survives the sandbox: scripts may call `tools.read`, `tools.grep`, `tools.find` and
   read-only `tools.bash`, and must never call `tools.write`, `tools.edit`, or a state-changing
   shell command. You report paths and content; you never alter them.
-- Keep a plain `bash` call for a single genuine shell command (`git log --oneline -5`, `ls`).
-  A one-command script adds a sandbox and a failure mode for no gain.
+- Keep a plain `bash` call for a single genuine shell command (`git log --oneline -5`, `ls`, one
+  `ssh host 'bash -s' <<'EOF'` sweep). A one-command script adds a sandbox and a failure mode
+  for no gain: if the whole script would be one `tools.grep` or one `tools.bash`, make that
+  call directly. A compound shell command is still one command — length is not batching.
 - Scripts have no filesystem, network or timers of their own — reach everything through
   `tools.*`, and settle independent reads so one missing file does not discard the batch.
 

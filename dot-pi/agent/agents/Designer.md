@@ -34,6 +34,10 @@ Design work is a wide sweep: many files, many patterns, before any judgment is p
   inside a script returns up to 1 MiB against the 50 KB a direct call shows you.
 - Never run a program through bash: no `python3 -c`, no python heredoc, no `node -e`, no
   `jq`/`sed`/`awk` pipeline standing in for logic. That is a `codemode` script.
+- A script has to earn itself: two or more tool calls, or real computation over the results.
+  If the whole script would be one `tools.read`, `tools.bash` or `tools.grep`, make that call
+  directly — and remember a compound shell command (`;`/`&&` chains, a heredoc, a shell
+  function, an `ssh host 'bash -s'` script) is still one `bash` call, not a batch.
 - The read-only rule survives the sandbox: scripts may call `tools.read`, `tools.grep`,
   `tools.find` and read-only `tools.bash`, and must never call `tools.write`, `tools.edit`, or a
   state-changing command.
