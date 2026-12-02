@@ -267,7 +267,7 @@
       ]
     },
     "m5-omlx": {
-      "baseUrl": "http://127.0.0.1:8033/v1",
+      "baseUrl": "http://100.98.144.27:8033/v1",
       "api": "openai-completions",
       "models": [
         {
