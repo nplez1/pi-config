@@ -14,9 +14,9 @@ mode you are in. Switching off restores what you had before.
 
 | How | Effect |
 | --- | --- |
-| `/mode` | Selector: every available mode, plus `off` |
-| `/mode designer` | Switch directly (case-insensitive, canonical name or alias) |
-| `/mode off` | Leave the mode, restore tools and thinking |
+| `/agent` | Selector: every available mode, plus `off` |
+| `/agent designer` | Switch directly (case-insensitive, canonical name or alias) |
+| `/agent off` | Leave the mode, restore tools and thinking |
 | `cmd+shift+left` / `cmd+shift+right` | Previous / next mode (`super+shift+…` in keybinding terms) |
 | `ctrl+shift+left` / `ctrl+shift+right` | Same, for terminals that never deliver `cmd` |
 | `pi --agent-mode plan` | Start the session already in a mode |
@@ -29,7 +29,12 @@ mode in iTerm2). Everywhere else the key never leaves the terminal emulator
 transcript scrolling and `shift+tab` is thinking-cycle, which is why neither is
 used here.
 
-The mode is shown in the footer as `mode:Designer`.
+The mode is shown in the footer as `agent:Designer`.
+
+The command is `/agent`, not `/mode`. "mode" sits one letter from "model" in
+pi's command menu, and picking one for the other was a common enough mistake to
+retire the name; the flag is unaffected (`--agent-mode`, since pi owns `--mode`
+for the output interface).
 
 ## Which modes exist
 
@@ -104,7 +109,7 @@ through a script — that is the one path a tool set cannot close.
 
 ## Leaving a mode
 
-`/mode off` (or cycling past the last mode) restores the tools and thinking level
+`/agent off` (or cycling past the last mode) restores the tools and thinking level
 snapshotted before the first switch, and records the exit in the session. The
 session then carries an explicit `ACTIVE MODE: none` section for the rest of its
 life. That is not decoration: a role's instructions are already in the transcript,
@@ -112,10 +117,10 @@ and pi's diff for a *disappearing* prompt section was not enough to stop the mod
 playing the role — a session resumed with the mode cleared still answered "Plan
 mode" until the off-note was added.
 
-In RPC mode `ctx.ui.custom()` is unavailable, so `/mode` opens the plain `select`
+In RPC mode `ctx.ui.custom()` is unavailable, so `/agent` opens the plain `select`
 dialog instead of the TUI selector. Both write the same session entry, and the same
 fallback runs when the TUI view cannot be constructed at all: a component pi-tui
-stopped exporting degrades to the dialog instead of making `/mode` unusable
+stopped exporting degrades to the dialog instead of making `/agent` unusable
 (this shipped against a build that had `DynamicBorder`, and the installed pi-tui
 does not — the picker now uses `Container`, `Text` and `SelectList` only).
 

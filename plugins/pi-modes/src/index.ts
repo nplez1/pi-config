@@ -13,8 +13,11 @@
  *   - the mode is recorded in the session, so `/resume` comes back in it,
  *   - leaving the mode restores the tools and thinking level you had before.
  *
- * Switch with `/mode`, cycle with the mode shortcuts, or start in one with
+ * Switch with `/agent`, cycle with the mode shortcuts, or start in one with
  * `--agent-mode <name>`. See plugins/pi-modes/README.md.
+ *
+ * The command is `/agent`, not `/mode`: "mode" sits one letter from "model" in
+ * the command menu and the two were picked interchangeably by mistake.
  */
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -77,14 +80,14 @@ export default function piModesExtension(pi: ExtensionAPI) {
   function updateStatus(ctx: ExtensionContext): void {
     if (!ctx.hasUI) return;
     const mode = controller.active;
-    ctx.ui.setStatus("mode", mode ? ctx.ui.theme.fg("accent", `mode:${mode.displayName}`) : undefined);
+    ctx.ui.setStatus("mode", mode ? ctx.ui.theme.fg("accent", `agent:${mode.displayName}`) : undefined);
   }
 
   function announcement(mode: ModeDefinition | undefined): string {
     if (!mode) return "Mode off — tools and thinking restored.";
     const resolved = resolveTools(mode.tools, pi.getAllTools().map((tool) => tool.name));
     const detail = describeMode(mode, resolved);
-    return `${mode.displayName} mode on${detail ? ` (${detail})` : ""}. /mode off to leave.`;
+    return `${mode.displayName} mode on${detail ? ` (${detail})` : ""}. /agent off to leave.`;
   }
 
   function applyMode(name: string, ctx: ExtensionContext): boolean {
@@ -129,7 +132,7 @@ export default function piModesExtension(pi: ExtensionAPI) {
     try {
       selected = await ctx.ui.custom<string | null>((tui, theme, _kb, done) => {
         const container = new Container();
-        container.addChild(new Text(theme.fg("accent", theme.bold("Switch primary agent mode"))));
+        container.addChild(new Text(theme.fg("accent", theme.bold("Switch the session's agent"))));
 
         const list = new SelectList(items, Math.min(items.length, 12), {
           selectedPrefix: (text) => theme.fg("accent", text),
@@ -160,7 +163,7 @@ export default function piModesExtension(pi: ExtensionAPI) {
     } catch {
       // A component pi-tui no longer exports (this shipped against one that had
       // DynamicBorder and the runtime did not) must degrade to a working dialog,
-      // not make /mode unusable.
+      // not make /agent unusable.
       failed = true;
     }
 
@@ -180,7 +183,7 @@ export default function piModesExtension(pi: ExtensionAPI) {
   /** The minimalist picker: one `select` dialog, identical in TUI and RPC. */
   async function pickFromDialog(ctx: ExtensionContext, items: SelectItem[]): Promise<void> {
     const options = items.map((item) => `${item.label} — ${item.description}`);
-    const picked = await ctx.ui.select("Switch primary agent mode", options);
+    const picked = await ctx.ui.select("Switch the session's agent", options);
     if (!picked) return;
     const item = items[options.indexOf(picked)];
     if (!item) return;
@@ -208,8 +211,13 @@ export default function piModesExtension(pi: ExtensionAPI) {
     type: "string",
   });
 
-  pi.registerCommand("mode", {
-    description: "Switch the primary agent's mode (Designer, Plan, Explore, …)",
+  // Not `/mode`: it is one letter from `/model` in the command menu, and the two
+  // were picked interchangeably by mistake. `/agents` was the other half of the
+  // problem — pi-subagents retired it into `/subagents` because `/agent` would
+  // have been its prefix, so the pair that remains is one command and its own
+  // configuration screen.
+  pi.registerCommand("agent", {
+    description: "Switch the session's agent role (Designer, Plan, Explore, …)",
     getArgumentCompletions: (prefix: string) => {
       const needle = prefix.trim().toLowerCase();
       const names = ["off", ...controller.modes.map((mode) => mode.name)];
@@ -292,7 +300,7 @@ export default function piModesExtension(pi: ExtensionAPI) {
     if (name !== "write" && name !== "edit") return;
     return {
       block: true,
-      reason: `Blocked: ${controller.active.displayName} mode is read-only. Switch with /mode off to edit files.`,
+      reason: `Blocked: ${controller.active.displayName} mode is read-only. Switch with /agent off to edit files.`,
     };
   });
 

@@ -75,7 +75,7 @@ Gemini model *directly* into an outside agent loop, the terms point at a Gemini 
 key rather than an Antigravity login.
 
 A machine can still switch the backend off for itself — `"agy": false` in its own
-`~/.pi/agent/subagents.json`, or `/agents` → Settings → Antigravity. An explicit
+`~/.pi/agent/subagents.json`, or `/subagents` → Settings → Antigravity. An explicit
 value in the live file outranks the seed, so a local choice survives a reinstall,
 in both directions.
 
@@ -222,17 +222,21 @@ reads the same files and applies one to the session you are already in —
 mode.
 
 ```sh
-/mode                 # pick from every mode, plus `off`
-/mode plan            # switch directly (case-insensitive, aliases work)
-/mode off             # restore the tools and thinking level you had before
+/agent                # pick from every mode, plus `off`
+/agent plan           # switch directly (case-insensitive, aliases work)
+/agent off            # restore the tools and thinking level you had before
 pi --agent-mode plan  # start in one
 ```
+
+The command is `/agent`, not `/mode`: "mode" is one letter from "model" in the
+command menu and the two got picked interchangeably. `/agents` was folded into
+`/subagents` for the same reason, so `/subagents` is the only near-neighbour.
 
 The flag is `--agent-mode`, not `--mode`: pi already owns `--mode` for the output
 interface. `cmd+shift+left`/`right` cycles modes where the terminal delivers
 `cmd` (the Kitty keyboard protocol — Kitty, Ghostty, WezTerm, foot, iTerm2 in
 kitty mode); `ctrl+shift+left`/`right` does the same everywhere else. The footer
-shows `mode:Plan`.
+shows `agent:Plan`.
 
 A file opts in with `mode: true` (or `mode: design` for an alias), and opts out
 with `mode: false`; a file without the key stays a subagent only. `Plan` has no
@@ -287,7 +291,7 @@ dot-agents/
   skills/find-skills/             -> ~/.agents/skills/find-skills   (symlinked)
 plugins/                          -> ~/.pi/agent/plugins   (git submodules)
   pi-subagents/  pi-todo/  pi-smart-compaction/  pi-codex-goal/  pi-vcc/
-  pi-modes/                       primary-agent modes (/mode); not a submodule — this repo's own
+  pi-modes/                       primary-agent roles (/agent); not a submodule — this repo's own
   pi-todo-bundle/                 generated: Bun/Node bundle of pi-todo/, both runtimes load it
 pi-bolt/                          -> ~/.pi/agent/pi-bolt-bundles
   rebuild.sh / rebuild.mjs        the staleness check and bundle rebuild driver

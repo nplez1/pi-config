@@ -406,3 +406,22 @@ test('renderModeSection: an unrestricted mode omits the tool line', () => {
   assert.doesNotMatch(text, /active tools are limited/i);
   assert.match(text, /Do not change mode yourself/);
 });
+
+// ── the command name ───────────────────────────────────────────────────────
+
+// index.ts imports the TUI and pi at module scope, so it cannot be loaded
+// bare like the two modules above. What needs pinning is the name itself: it
+// was `/mode`, one letter from `/model`, and the whole reason for the rename is
+// that the two were picked interchangeably. A source assertion is the only
+// check that fails if someone adds the collision back.
+test('the switch command is /agent, and /mode is gone', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(
+    fileURLToPath(new URL('../plugins/pi-modes/src/index.ts', import.meta.url)),
+    'utf-8',
+  );
+  assert.match(source, /pi\.registerCommand\("agent",/);
+  assert.doesNotMatch(source, /pi\.registerCommand\("mode",/);
+  // The flag stays `--agent-mode`: pi owns `--mode` for the output interface.
+  assert.match(source, /pi\.registerFlag\("agent-mode",/);
+});

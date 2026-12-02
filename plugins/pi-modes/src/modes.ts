@@ -57,7 +57,7 @@ export interface ModeDefinition {
   /** Canonical name, from frontmatter `name:` or the filename. */
   name: string;
   displayName: string;
-  /** Lowercased names `/mode` also accepts (the canonical name, plus `mode:`'s value). */
+  /** Lowercased names `/agent` also accepts (the canonical name, plus `mode:`'s value). */
   aliases: string[];
   description: string;
   /** The role body: what this mode tells the primary agent to do. */
@@ -291,7 +291,7 @@ export function isReadOnlyMode(resolved: string[] | undefined): boolean {
   return !resolved.includes("write") && !resolved.includes("edit");
 }
 
-/** How the selector and `/mode` label a thinking level, if the mode pins one. */
+/** How the selector and `/agent` label a thinking level, if the mode pins one. */
 export function describeMode(mode: ModeDefinition, resolved?: string[]): string {
   const parts: string[] = [];
   if (mode.thinking) parts.push(`thinking:${mode.thinking}`);
@@ -318,7 +318,7 @@ export function renderModeSection(mode: ModeDefinition, resolved?: string[]): st
     );
   }
   lines.push(
-    "The user switches modes with /mode or the mode shortcuts. Do not change mode yourself, and do not treat the end of this message as permission to resume your default behavior.",
+    "The user switches modes with /agent or the mode shortcuts. Do not change mode yourself, and do not treat the end of this message as permission to resume your default behavior.",
     "",
     mode.prompt,
   );
@@ -352,7 +352,7 @@ export const PLAN_MODE: ModeDefinition = {
 - Tests to add or update, and the command that proves the change works.
 - Open questions, each with the default you would take.
 
-End by asking the user whether to implement it (switch back with \`/mode off\`) or revise the plan. Do not start implementing on your own initiative.`,
+End by asking the user whether to implement it (switch back with \`/agent off\`) or revise the plan. Do not start implementing on your own initiative.`,
   tools: {
     restrict: true,
     wildcard: false,
