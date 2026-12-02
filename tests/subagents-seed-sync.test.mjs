@@ -39,10 +39,21 @@ function fixture(t) {
 }
 
 test('the agy backend switch is one of the shared keys', () => {
-  // The seed carries `"agy": false` so no machine drives Google's Antigravity CLI
-  // from a subagent; dropping it from this list would leave every already-seeded
-  // machine switched on.
+  // The seed carries `"agy"` so the fleet-wide answer travels to machines that
+  // already seeded the file; dropping it from this list would strand them on
+  // whatever they last installed.
   assert.ok(SHARED_KEYS.includes('agy'));
+});
+
+test('the shipped seed enables the Antigravity backend', () => {
+  // Google's rewritten Terms of Service item 6 permits calling Antigravity as a
+  // subagent from another harness and using its CLI in headless mode, so the
+  // seed ships it on. Pinning it here means a future off-switch is a deliberate
+  // edit with a test change, not a silent regression of the shorthand in
+  // AGENTS.md.
+  const seed = JSON.parse(fs.readFileSync(
+    fileURLToPath(new URL('../dot-pi/agent/subagents.json', import.meta.url)), 'utf8'));
+  assert.notEqual(seed.agy, false, 'the seed must not switch the backend off');
 });
 
 test('a missing live file is skipped, never created', (t) => {

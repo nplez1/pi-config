@@ -42,17 +42,42 @@ review, unblock or any automated task — ask for it by name.
 
 ### Antigravity (`agy/*`), the second external backend
 
-**Switched off in the seed for now.** `dot-pi/agent/subagents.json` carries
-`"agy": false`, and both installers sync that key into a machine that already
-seeded the file, so nothing here drives the `agy` CLI from a subagent. The
-backend bills a Google account, and a ban there would reach the mailbox behind
-it — not a risk worth taking for a subagent harness. Antigravity is used
-directly instead.
+**On, and allowed.** `dot-pi/agent/subagents.json` carries `"agy": true`, and
+both installers sync that key into a machine that lacks it. **The sync never
+overwrites a value a machine already has**, so the machines that installed commit
+42e6b5b — which shipped `"agy": false` — still carry that explicit `false` and
+must be flipped by hand (set `true` or delete the key in that machine's
+`~/.pi/agent/subagents.json`). The seed cannot undo a value it once wrote, and
+that asymmetry is deliberate: the same rule is what keeps a local choice. It was
+switched off on 2026-11-30 because Google's terms then read as banning any
+non-Google software around Antigravity, and a ban there would reach the mailbox
+behind the account. Google rewrote that paragraph on 2026-12-01 and now names this
+exact shape as permitted:
 
-To bring the backend back: drop the key from the seed (or set it `true`) and
-rerun the installer; a live file that sets `agy` explicitly keeps its own answer
-either way. The `AGENTS.md` shorthand for the five `agy/*` models is stripped
-for the duration and comes back with it.
+> … running the unmodified Antigravity harness through its supported interfaces —
+> such as wrapping it with a third-party UI (e.g., via agent client protocol),
+> calling it as a tool or subagent from another harness, using the Antigravity CLI
+> in headless mode, or configuring it through supported customization and extension
+> mechanisms (such as custom agents, MCP servers, skills, rules, hooks, plugins, or
+> supported prompt extensions) — is permitted.
+
+— [Google Antigravity Additional Terms of Service](https://antigravity.google/terms),
+item 6. The same paragraph still bans the three things this backend avoids by
+construction: using Antigravity's entitlements or credentials (such as OAuth
+tokens) directly in software outside its runtime, modifying or bypassing that
+runtime or repurposing the harness as a raw model proxy, and sharing, pooling or
+reselling entitlements. `pi-subagents` only ever runs the installed `agy` binary in
+print mode, as the "subagent from another harness" case, carrying its instructions
+in a throwaway workspace as either an `AGENTS.md` or a Custom Agent — both named by
+that same paragraph as permitted configuration — and never reads or re-exports the
+credentials. To wire a
+Gemini model *directly* into an outside agent loop, the terms point at a Gemini API
+key rather than an Antigravity login.
+
+A machine can still switch the backend off for itself — `"agy": false` in its own
+`~/.pi/agent/subagents.json`, or `/agents` → Settings → Antigravity. An explicit
+value in the live file outranks the seed, so a local choice survives a reinstall,
+in both directions.
 
 Google's models are not served through pi, but the Antigravity CLI can drive them
 headlessly, so `pi-subagents` runs `agy/neon`, `agy/carbon`, `agy/hydrogen`,
@@ -61,10 +86,15 @@ carries that prefix is executed by the `agy` binary, and everything else about t
 spawn — widget, viewer, transcript, accounting, resume, structured output, worktree
 isolation — is unchanged. The spec names the model, so unlike a pi-served ID it
 needs no role indirection and means the same thing on every machine. It is billed
-against a Google AI Pro quota rather than per token — though a session driven
-through an Antigravity *agent file* is billed at 4x there (reported through
-`agy acp` and closed upstream as intentional; our own print-mode test measured
-~1x per token, but this backend avoids agent files defensively).
+against a Google AI Pro quota rather than per token — the reported 4x surcharge on
+*agent-file* sessions (seen through `agy acp`, closed upstream as intentional) is
+not applied in print mode, which we measured twice: ~1.04x per token, so the agent
+file costs about a third of the default agent's quota per run (3.11x less for one
+clean pair, on the system prompt alone) **and** restricts what the model is offered
+as tools, which is why it is the transport every non-schema run uses. A
+structured-output run falls back to the `AGENTS.md` transport, because an agent file
+is never offered the `finish` tool a schema is enforced through;
+`PI_SUBAGENTS_AGY_TRANSPORT=agents-md` forces that path everywhere.
 Steering works (`PreInvocation` hook injection, so it lands when the tool in
 flight finishes), and so does
 `max_turns` — a wrap-up steer at the limit, a hard stop `graceTurns` later.
