@@ -2,44 +2,61 @@
 
 ## Agent model selection
 
-- **The model IDs are machine-owned — read them, do not assume them.** Before you
-  request any model, read `~/.config/pi-config/model-roles.json`: it maps a role to
-  this machine's provider/model ID. That file is seeded per machine and never
-  shared, so another machine's IDs differ. A `null` or missing role means this
-  machine configured no preference: when the spawn carries no explicit model
-  request, inherit the session model — that is the configured answer. When I *did*
-  ask for that shorthand, a `null` role is not an answer: say the role is unset on
-  this machine and ask me which model to use.
-- Shorthand → role: **Explore**/**Fast** → `exploration` (`thinking: "low"` for agents; `effort: "low"` for workflows), **Deep**/**Pro** → `heavy` (`thinking: "max"` for agents; `effort: "max"` for workflows), **Opus** → `opus`, **Sonnet** → `sonnet`, **Fable** → `fable`. The last three name the Claude Code CLI backend on the seeding machine (`claude/opus`, `claude/sonnet`, `claude/fable`); a machine without that CLI retargets them in its own file. **Opus is the default for review and planning; Fable is manual-only** — the cost policy below spells that out.
-- **Antigravity is its own shorthand, and needs no role.** `agy/neon`, `agy/carbon`, `agy/hydrogen`, `agy/opus` and `agy/sonnet` are passed to the `agy` CLI verbatim, so the spec means the same thing on every machine — the roles file exists because pi-served model IDs *don't*. Write those five spellings directly; a bare **Neon**, **Carbon** or **Hydrogen** in a request means `agy/neon`, `agy/carbon` or `agy/hydrogen`, while a bare **Opus** or **Sonnet** goes through the roles file above. Add a rung (`agy/neon-high`) to override the agent's `thinking:`, or any `agy models` id for anything else. **This route is permitted by Google**: Antigravity's Terms of Service §6 allows "calling it as a tool or subagent from another harness" and "using the Antigravity CLI in headless mode" — the *unmodified* harness. Still banned, and never to be done from pi: reusing Antigravity's OAuth entitlements in outside software, proxying the harness as a raw model, and pooling entitlements. Drive the `agy` binary; never its credentials.
-- **A named *model* is a subagent model — not a GUI app, and not an Orca worker.** "Have Neon review our latest change" is `Agent({ subagent_type: …, model: "agy/neon" })`; "have Opus review this" is the `opus` role (`claude/opus`). The orchestration skill's "have Codex (or Claude) review this and report back" rule covers a different *agent programme* or a separate Orca workspace, and it stops at models: unless I asked for an Orca worker or workspace, a bare model name is a subagent model — including when an Orca task you were handed names one for its own review pass. Starting a GUI app through `orca-np` to make a model review something is never what was asked — if the named model cannot be reached, say so instead of substituting a route.
-- Explore, Fast, Deep, Pro, Opus, Sonnet and Fable are shorthand, not model IDs. Pass the explicit provider/model
-  ID from the roles file; an agent type's default does not satisfy the request.
-  A model named with a prefix (`agy/neon`, `claude/opus`) is already an ID and
-  is passed through as written.
+- **The model IDs are machine-owned — read them, do not assume them.** A model ID
+  lives either in `~/.pi/agent/subagents.json` (`agentOverrides`, keyed by agent
+  type) or in `enabledModels` in `~/.pi/agent/settings.json`. Both are seeded per
+  machine and never shared, so another machine's IDs differ. Read them; never
+  assume an ID, and never invent one.
+- **Choosing an agent *type* is not a model request.** "Use an Explore agent" means
+  Explore at its own configured model. A spawn whose prompt carries no model
+  request keeps the agent type's configured default — do not pass `model:` to
+  restate what `subagents.json` already says.
+- **Shorthand spoken in my prompt resolves to an agent type, not to a lookup
+  table.** **Explore**/**Fast** → the `Explore` agent (`thinking: "low"` for
+  agents; `effort: "low"` for workflows). **Deep**/**Pro** → the `Plan` agent
+  (`thinking: "high"` for agents; `effort: "high"` for workflows). Their model IDs
+  come from `subagents.json`. If the shorthand has no configured agent type on this
+  machine, say so and ask me which model to use.
+- **Neither external backend is usable on this machine.** `claude/*` needs the
+  Claude Code CLI and `agy/*` (Antigravity) needs the `agy` CLI; neither binary is
+  installed here and `subagents.json` carries `"agy": false`. So `claude/opus`,
+  `claude/sonnet`, `claude/fable`, `claude/haiku`, `agy/neon`, `agy/carbon` and
+  `agy/hydrogen` are never passed as a `model:` here, and a request that names one
+  is answered by the configured agent instead: **Opus**, **Sonnet**, **Fable**,
+  **Haiku**, **Neon**, **Carbon** and **Hydrogen** are *tiers*, not IDs — resolve
+  them through `subagents.json` (every judgment tier, **Opus** and **Neon** alike,
+  is the `Plan` agent at `thinking: "high"`), and if no agent type configured on
+  this machine matches, say the tier is unavailable here and ask. Never substitute
+  one backend for the other,
+  and never reach for a GUI app or an Orca worker to imitate it.
+- **A named *model* is a subagent model — not a GUI app, and not an Orca worker.** "Have Neon review this" and "Have Opus review this" both mean the `Plan` agent (`Agent({ subagent_type: "Plan" })` at its configured model — Neon on this machine, because the pin decides and not the tier I named). The orchestration skill's "have Codex (or Claude) review this and report back" rule covers a different *agent programme* or a separate Orca workspace, and it stops at models: unless I asked for an Orca worker or workspace, a bare model name is a subagent model — including when an Orca task you were handed names one for its own review pass. Starting a GUI app through `orca-np` to make a model review something is never what was asked — if the named model cannot be reached, say so instead of substituting a route.
 - **Precedence:** an explicit model request in my prompt beats an agent type's
-  configured default (`agentOverrides` in `subagents.json`), so "Explore/Fast"
-  means the roles file's `exploration` ID even when that default is something
-  else. A model pinned in an agent's own `.md` frontmatter is authoritative and
-  outranks the caller — if a spawn reports a mismatch, stop and tell me rather
-  than continuing on the pinned model. A spawn with no model request keeps the
-  agent's configuration.
+  configured default (`agentOverrides` in `subagents.json`). A model pinned in an
+  agent's own `.md` frontmatter is authoritative and outranks the caller — if a
+  spawn reports a mismatch, stop and tell me rather than continuing on the pinned
+  model.
 - Never silently substitute another model. If the requested model override is rejected or resolves to a different model, stop, report the mismatch, and ask before using a fallback. Do not rely on a failed or zero-tool agent run as exploration.
-- **Review, planning, verification and unblock passes default to Opus.** Any
-  automated step whose job is judgment — the agent-driver's planner, the
-  adversarial PR reviewer, the unblock pass, an Orca task that says "Opus review"
-  or "plan" — runs on the `opus` role at `thinking`/`effort` **high**. That is the
-  default whenever I did not name a model; a model I name still wins.
-- **Fable is manual-only.** The `fable` role (`claude/fable`) stays fully
-  available — role, alias, picker row and docs all keep it — but it is never the
+- **Review, planning, verification and unblock passes run on the `Plan` agent at
+  `thinking`/`effort` high.** Any automated step whose job is judgment — the
+  agent-driver's planner, the adversarial PR reviewer, the unblock pass, an Orca
+  task that says "plan" or names a judgment tier — runs on that agent, and its
+  model is whatever `subagents.json` pins for `Plan` (Neon on this machine). Never
+  override it with an Opus model for planning: naming a tier at the spawn is how a
+  planner ends up on the expensive model the pin was chosen to avoid, and an
+  explicit `model:` outranks `agentOverrides`. That is the default whenever I did
+  not name a model; a model I name still wins.
+- **Fable is manual-only.** `claude/fable` stays fully available on a machine with
+  the Claude Code CLI — alias, picker row and docs all keep it — but it is never the
   default for planning, review, unblock or any automated task. Use it only when I
-  ask for it by name.
+  ask for it by name; on this machine the backend is absent, so a Fable request is
+  reported as unavailable like any other backend-only tier.
 
 ### Resolving IDs
 
 - Resolve pi models from `enabledModels` in `~/.pi/agent/settings.json`; `models-store.json` holds the full registry. Never invent an ID.
 - **`claude/*` is the exception: it is not a model pi serves.** Nothing under it resolves through `enabledModels`, so it never appears in the model picker; when `scopeModels` is on, a `claude/…` or `claude/*` entry in that list is how the backend is opted in, and without one a caller-supplied `claude/*` model is refused. It IS valid everywhere a *subagent* or *workflow* model is given — agent frontmatter `model:`, the `Agent` tool's `model` parameter, `subagents.json` overrides, and workflow steps. Never the *session* model: pi's own session machinery needs a registry model.
 - **`agy/*` is the same exception**, for the Antigravity CLI: not a pi-served model, never a session model, valid wherever a subagent or workflow model is given; with `scopeModels` on it is opted in the same way, by an exact `agy/neon` entry or `agy/*` in `enabledModels`. The switch that hides it entirely is `"agy": false` in `subagents.json` — this seed carries `true`, so a machine that never set the key is on. A machine that the previous seed switched OFF carries an explicit `false`, and the installer never overwrites it: flip that one by hand.
+- **Neither is installed on this machine**, so both are refused rather than retried under another spelling: there is no `claude` CLI, no `agy` CLI, and `subagents.json` carries `"agy": false`. A request naming `claude/*` or `agy/*` is answered by the configured agent type (see above) or reported unavailable — never by a substitute route.
 - **Never pass** a bare name (`sonnet`) or a shorthand (`Opus`) as the `model:` value itself, an empty string, or a doubled provider prefix (`fireworks/accounts/fireworks/models/...`).
 - **Never request `deepseek/deepseek-v4-pro`.** It is disabled by policy on every machine this config seeds: dropped from `enabledModels` on 2026-10-15 because orchestrators kept reading the workhorse glob and pinning general-purpose agents to it unprompted. Never as a session model, an `Agent`/`SubagentWorkflow` model, an agent frontmatter pin, or a `subagents.json` default. A machine can disable more models by listing them under `never` in the roles file — treat that list the same way, and if a prompt asks for a disabled model, say it is disabled and stop.
 - If a requested model is not enabled, say so and stop. Do not pick a lookalike.
@@ -47,9 +64,9 @@
 ### Cost policy — `claude/*` is the expensive tier
 
 - Treat every `claude/*` model as expensive: it bills my Claude subscription, so ration it deliberately.
-- **`agy/*` is billed against a Google AI Pro quota rather than per token**, so it is not in the `claude/*` expensive tier and needs no rationing on cost grounds. One exception: a session started through an Antigravity *agent file* (`.agents/agents/*`) is the one Google bills at **4x the quota per token**, which is why this backend once avoided agent files. Measured in print mode on 1.5.20 and 1.5.22 that multiplier is not applied on this transport (~1.04x per token, 3.11x less quota and 3.22x fewer tokens per run for the system prompt alone), so every run writes a Custom Agent: prompt ~3.3k tokens instead of ~10.7k, and its `tools:` list restricts what the model is offered (probed by forcing the call: `run_command` was absent for an agent that did not declare it, and ran for one that did — a restriction on the agent, not a sandbox). A structured-output run cannot use one (`--agent` withholds the CLI's `finish` tool), so it falls back to an `AGENTS.md` prompt with a tool policy that is text, not a restriction; `PI_SUBAGENTS_AGY_TRANSPORT=agents-md` forces that path everywhere, spawns and resumes alike. `max_turns` steers then stops, and `steer_subagent` lands at the model's **next model call** (once the tool in flight finishes; it cannot interrupt a running tool — that is `stop_subagent`).
-- **Workhorse** (exploration, implementation, mechanical edits): every ID in `workhorse` and `exploration`. Named exactly as the roles file writes it, never as a provider glob (`xiaomi/*`, `deepseek/*`) — the globs also cover the more expensive pro tiers, which is what put v4-pro into subagent spawns.
-- **Expensive, planning and review only**: the `opus`, `sonnet` and `fable` roles (the Claude Code backend by default). **Review, planning, verification and unblock work defaults to `opus` at `thinking`/`effort` high** — that tier is where the judgment lives. `sonnet` is the cheaper expensive tier for work that does not need Opus. `fable` is **manual-only**: kept available for when I ask for it by name, never a default for planning, review, unblock or any automated task.
+- **Workhorse** (exploration, implementation, mechanical edits): every ID in `workhorse` in `~/.config/pi-config/model-roles.json`, plus whatever `subagents.json` configures for the `Explore` agent. Named exactly as each file writes it, never as a provider glob (`xiaomi/*`, `deepseek/*`) — the globs also cover the more expensive pro tiers, which is what put v4-pro into subagent spawns.
+- **Expensive, planning and review only**: the Claude Code backend where it is installed — `claude/opus`, `claude/sonnet`, `claude/fable` — plus whatever `subagents.json` pins for the `Plan` agent, which is this machine's judgment tier (Neon here, not an Opus model). **Review, planning, verification and unblock work runs on that `Plan` pin at `thinking`/`effort` high** — the pin is where the judgment lives, and the fact that the sink is called judgment is not a reason to spend an Opus model on it; a cheaper expensive tier is for work that does not need one. `claude/fable` is **manual-only**: kept available where the CLI exists, never a default for planning, review, unblock or any automated task.
+- **`agy/*` is billed against a Google AI Pro quota rather than per token** — measured in print mode on 1.5.20 and 1.5.22 at 1.04x per token, with 3.11x less quota and 3.22x fewer tokens per run for the system prompt alone — so it is not in the `claude/*` expensive tier and needs no rationing on cost grounds; a run writes a Custom Agent (its `tools:` list restricts what the model is offered), except for structured output, which falls back to an `AGENTS.md` prompt. **None of that route is reachable on this machine**: `subagents.json` carries `"agy": false` and there is no `agy` CLI, so no `agy/*` model is ever passed here. It stays documented because the seed enables it elsewhere.
 
 ## Bash tool timeouts — the unit is seconds
 

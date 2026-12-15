@@ -30,11 +30,14 @@ plugin here pins a model in its source.
 
 ### Which model plans and reviews
 
-`AGENTS.md` puts judgment work on the `opus` role — `claude/opus` at
-`thinking`/`effort` **high** — because that is where the judgment lives: the
-agent-driver's planner, the adversarial PR reviewer, the unblock pass, and any
-Orca task that says "Opus review" or "plan". `sonnet` is the cheaper expensive
-tier for work that does not need Opus.
+`AGENTS.md` puts judgment work on the `Plan` agent at `thinking`/`effort` **high**,
+and leaves *which model* that is to the machine: `agentOverrides.Plan` in
+`subagents.json` decides — Neon on some machines, `claude/opus` on others. That pin
+is where the judgment lives: the agent-driver's planner, the adversarial PR
+reviewer, the unblock pass, and any Orca task that says "plan" or names a judgment
+tier. Naming a tier at the spawn instead of letting the pin answer is how a planner
+ends up on an Opus model the pin was chosen to avoid. `sonnet` is the cheaper
+expensive tier for work that does not need a judgment pin.
 
 `fable` is **manual-only**. The role, the alias, the picker row and the docs all
 keep `claude/fable` one request away, but it is never a default for planning,
@@ -246,8 +249,9 @@ Plan mode works on the plan with you and stops before implementing.
 
 What a mode deliberately does not do:
 
-- **It does not change the model.** `Plan` in `subagents.json` is `claude/opus`,
-  and a mode switch must not bill that tier as a side effect — use `/model`.
+- **It does not change the model.** `Plan` in `subagents.json` is a machine-owned
+  judgment pin (`claude/opus` in the example seed), and a mode switch must not
+  bill that tier as a side effect — use `/model`.
 - **`tools:` does not mean what it means for a subagent.** Omitting it leaves the
   live tool set alone instead of replacing it with the built-in default: a session
   is full of extension tools (todo, vcc, goal) that a role must not evacuate.
