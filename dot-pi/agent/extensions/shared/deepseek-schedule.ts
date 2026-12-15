@@ -13,7 +13,7 @@
 //    excluding Chinese public holidays. All other hours are off-peak, including
 //    weekends and Chinese public holidays in full."
 //
-//   MODEL VERSION      deepseek-flash = DeepSeek-V4.1-Flash-1017
+//   MODEL VERSION      deepseek-flash = DeepSeek-V4.1-Flash-1214
 //   1M INPUT (CACHE HIT)   off-peak $0.003   peak $0.006
 //   1M INPUT (CACHE MISS)  off-peak $0.15    peak $0.30
 //   1M OUTPUT              off-peak $0.60    peak $1.20
@@ -41,7 +41,10 @@ const FLASH_RATES: { offPeak: RateSet; peak: RateSet } = {
 
 /** Per-model rate card, keyed by DeepSeek's bare model id (USD per 1M tokens). */
 export const RATES: Record<string, { offPeak: RateSet; peak: RateSet }> = {
-  // DeepSeek V4.1 Flash, current id. Served as DeepSeek-V4.1-Flash-1017.
+  // DeepSeek V4.1 Flash, current id. The id is checkpoint-agnostic: DeepSeek
+  // rotates the checkpoint under it, and has rotated 1017 -> 1214 (2026-12-14,
+  // same card, no notice in the id). So the id never needs to move for a
+  // checkpoint upgrade on the direct side — only the prose that names one.
   "deepseek-flash": FLASH_RATES,
   // Retired ids, still accepted and billed at the Flash price.
   "deepseek-v4-flash": FLASH_RATES,
@@ -107,7 +110,7 @@ export type Side = "deepseek" | "deepinfra" | "isoquant";
 export const DEEPSEEK_FLASH: ModelRef = { provider: "deepseek", id: "deepseek-flash" };
 
 /**
- * Same checkpoint (DeepSeek-V4.1-Flash-1017) resold by DeepInfra at a flat
+ * The same checkpoint (DeepSeek-V4.1-Flash-1214) resold by DeepInfra at a flat
  * rate. Which tier it wins is not declared anywhere — `cheapestSideAt` decides
  * it per request. On the 2026-11-01 cards its list price is 25% cheaper than
  * DeepSeek's peak card on a short prompt and 49% dearer than the off-peak one;
@@ -117,19 +120,27 @@ export const DEEPSEEK_FLASH: ModelRef = { provider: "deepseek", id: "deepseek-fl
  */
 export const DEEPINFRA_FLASH: ModelRef = {
   provider: "deepinfra",
-  id: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  // DeepInfra pins one id per checkpoint, unlike DeepSeek direct, so a
+  // checkpoint upgrade IS an id change here. -1214 published 2026-12-14 at an
+  // identical card (list 0.2 / 0.6 / 0.006, 51% promo) to -1017, which stays
+  // listed beside it; this side follows the upgrade rather than the old pin.
+  id: "deepseek-ai/DeepSeek-V4.1-Flash-1214",
 };
 
 /**
- * DeepInfra list price for that model, USD per 1M tokens (verified 2026-11-01
- * against https://api.deepinfra.com/v1/openai/models, which is public).
+ * DeepInfra list price for that model, USD per 1M tokens (verified 2026-12-14
+ * against https://api.deepinfra.com/v1/openai/models, which is public; the 1214
+ * card is unchanged from 1017's).
  * DeepInfra bills `list * (1 - discount)`; see `effectiveCost`.
  */
 export const DEEPINFRA_LIST: RateSet = { input: 0.2, output: 0.6, cacheRead: 0.006 };
 
 /**
- * The same checkpoint a third time, resold by IsoQuant as
- * `deepseek-v4.1-flash-1017-fast`.
+ * The same model a third time, resold by IsoQuant as
+ * `deepseek-v4.1-flash-1017-fast` — still the PREVIOUS checkpoint: as of
+ * 2026-12-14 its catalog has no 1214 entry, so this side is paused for routing
+ * (`PAUSED_SIDES` below) and keeps its definition only to price and attribute
+ * sessions that already answered on it.
  *
  * That provider is registered by a MACHINE-LOCAL extension
  * (`~/.pi/agent/extensions/isoquant-provider.ts`), not from this repo — the
@@ -523,6 +534,22 @@ export const ROUTER: ModelRef = { provider: "deepseek", id: "deepseek-flash-auto
 
 /** Every side, in fallback order. */
 export const SIDES: readonly Side[] = ["deepseek", "deepinfra", "isoquant"];
+
+/**
+ * Sides declared above but not routed to, with the reason.
+ *
+ * A paused side is not deleted: its `ModelRef` and rate card still resolve, so a
+ * session resumed from before the pause still prices each landed turn on the
+ * side that actually answered it. What changes is candidacy — `quotesAt` leaves
+ * it out of the ranking and `orderFrom` will not re-promote it as sticky, so no
+ * new request is sent there.
+ *
+ * "isoquant" is paused because it serves DeepSeek-V4.1-Flash-1017 and has no
+ * 1214 entry, while both other sides serve 1214. Drop the entry to reintroduce
+ * it — and bump `ISOQUANT_FLASH.id` at the same time, or the pause quietly comes
+ * back as a checkpoint downgrade.
+ */
+export const PAUSED_SIDES: readonly Side[] = ["isoquant"];
 
 /** Display name of each side, for the footer label. */
 export const PROVIDER_LABEL: Record<string, string> = {

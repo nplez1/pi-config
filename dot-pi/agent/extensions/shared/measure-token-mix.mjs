@@ -55,10 +55,11 @@ function timestampOf(message) {
   }
   return parsed;
 }
-// The three checkpoints the router swaps between, so those are the defaults.
+// The checkpoints the router swaps between, so those are the defaults. IsoQuant
+// stays listed: its sessions are still worth measuring even while it is paused.
 const DEFAULT_MODEL = {
   deepseek: "deepseek-flash",
-  deepinfra: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  deepinfra: "deepseek-ai/DeepSeek-V4.1-Flash-1214",
   isoquant: "deepseek-v4.1-flash-1017-fast",
 };
 const MODEL = flag("model", DEFAULT_MODEL[PROVIDER] ?? "");

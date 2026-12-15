@@ -1,35 +1,41 @@
 // deepseek.ts
 //
 // One extension for everything this config knows about DeepSeek V4.1 Flash: how a
-// request is routed across the three providers that sell it, what it costs once
+// request is routed across the providers that sell it, what it costs once
 // it lands, and what to do when the checkpoint answers with a tool call written
 // as text. The jobs are one file because none is meaningful without the others —
 // a peak/off-peak rate card only prices the traffic this router sends to DeepSeek
 // direct, a router that did not know DeepSeek bills two tiers by wall clock would
 // route on a rate that is wrong for half the day, and the text-tool-call repair
-// exists because all three sides serve the one checkpoint that emits that
-// dialect.
+// exists because every side sells the same checkpoint family, and all of them
+// emit that dialect.
 //
 // Keeps DeepSeek V4.1 Flash traffic on whichever provider is cheapest right now
 // once its wait is priced in — see "Latency" below.
 //
-// The same checkpoint is sold three ways. DeepSeek direct bills two tiers by
-// wall clock (peak = 2x off-peak, see shared/deepseek-schedule.ts). DeepInfra
-// resells it flat with a promo discount. IsoQuant resells it flat at a fifth of
-// DeepSeek's input rate, with no peak tier and no promo. This extension
+// The checkpoint is sold more than one way. DeepSeek direct bills two tiers by
+// wall clock (peak = 2x off-peak, see shared/deepseek-schedule.ts) and rotates
+// the checkpoint under a fixed id, so `deepseek-flash` IS 1214 as of
+// 2026-12-14. DeepInfra pins one id per checkpoint and resells 1214 flat with a
+// promo discount. IsoQuant resells it flat at a fifth of DeepSeek's input rate,
+// with no peak tier and no promo — but it still sells 1017, so it is paused in
+// `PAUSED_SIDES` and no longer routed to. This extension
 // registers the DeepInfra side and a virtual model,
 // `deepseek/deepseek-flash-auto`, that picks a physical provider per request.
 // IsoQuant's provider is registered by a MACHINE-LOCAL extension, so this file
 // treats that side as optional: a side pi cannot resolve is not a candidate,
 // which is also how a machine with no DeepInfra key keeps working.
 //
-//   peak      -> DeepInfra while its promo is live, else IsoQuant
+//   peak      -> DeepInfra while its promo is live, else DeepSeek
 //   off-peak  -> DeepInfra while its promo is live, else DeepSeek
+//
+// (Were IsoQuant routable it would take the peak tier over DeepSeek direct at
+// 0.60x that card; it stays out because it serves the previous checkpoint.)
 //
 // Neither line is pre-decided, and neither is a branch in this file. Every
 // request prices all available cards at this machine's measured token mix and
-// cache behaviour and takes the cheapest; the two lines above are just what
-// that arithmetic returns for the rates in force on 2026-11-16. No side is
+// cache behaviour and takes the cheapest; the lines above are just what
+// that arithmetic returns for the rates in force on 2026-12-14. No side is
 // assumed to win any tier — a change to one card, to the mix, or to a measured
 // cache ratio changes the answer on its own.
 //
@@ -62,7 +68,9 @@
 // is third everywhere: 27% off DeepInfra's list is enough to undercut it at
 // 524K, 49% at a short prompt. Its cache is never the argument, by design: the
 // measured ratios are 1.23 at short prompts and 0.75-0.85 above 65K, so it holds
-// a prefix about as well as DeepSeek direct does.
+// a prefix about as well as DeepSeek direct does. None of that is in force while
+// the side is paused — `PAUSED_SIDES` in shared/deepseek-schedule.ts — and this
+// paragraph is what to re-read when it comes back on 1214.
 //
 //  - Promos. DeepInfra discounts its list price from time to time (51% off on
 //    2026-11-01, so $0.098/$0.294/$0.00294). On those cards its list price is
@@ -87,7 +95,8 @@
 //    failed, for that one request, so a DeepSeek peak-time outage or a DeepInfra
 //    blip does not stall the turn. The session returns to the clock/price choice
 //    on the next user message. Router state remembers the failover, so a broken
-//    side cannot be retried in a loop and three sides still cannot ping-pong.
+//    side cannot be retried in a loop and the routable sides still cannot
+//    ping-pong.
 //
 //  - A side can also fail without erroring, and that case reached `route()` as
 //    no failure at all. On 2026-11-16 DeepInfra returned HTTP 200 and a complete
@@ -100,7 +109,7 @@
 //    producing nothing. A side whose answer degenerates is now demoted to last
 //    for 30 minutes — relearned from the branch at session start, so a resume
 //    inherits it — and DeepInfra's output budget is capped at 128K so one costs
-//    ~8 minutes instead of 24. The other two sides keep their catalog caps.
+//    ~8 minutes instead of 24. The other sides keep their catalog caps.
 //
 //  - A tool call can arrive as text. The same checkpoint also emits DeepSeek's
 //    DSML dialect, wrapping every tag in U+FF5C `DSML` U+FF5C, and pi has no
@@ -168,6 +177,7 @@ import {
   DEEPINFRA_LIST,
   ISOQUANT_FLASH,
   ISOQUANT_RATES,
+  PAUSED_SIDES,
   PROVIDER_LABEL,
   RATES,
   ROUTER,
@@ -797,7 +807,7 @@ export default function (pi: ExtensionAPI) {
         models: [
           {
             id: DEEPINFRA_FLASH.id,
-            name: "Deepseek v4.1 Flash 1017 (DeepInfra)",
+            name: "Deepseek v4.1 Flash 1214 (DeepInfra)",
             reasoning: true,
             input: ["text", "image"],
             cost: {
@@ -859,11 +869,19 @@ export default function (pi: ExtensionAPI) {
 
   /** Every side's current card, as pairs of side and rate for the ranking. */
   function quotesAt(tier: Tier): Quote[] {
-    return [
+    const quoted: Quote[] = [
       { side: "deepseek", rates: deepseekCost(tier) },
       { side: "deepinfra", rates: deepInfraCost },
       { side: "isoquant", rates: ISOQUANT_RATES },
     ];
+    // A paused side keeps its quote here — this stays the one place a side's card
+    // is declared — and is dropped from the ranking instead.
+    return quoted.filter((quote) => !paused(quote.side));
+  }
+
+  /** Whether `side` is declared but not routed to (see `PAUSED_SIDES`). */
+  function paused(side: Side | undefined): boolean {
+    return side !== undefined && PAUSED_SIDES.includes(side);
   }
 
   /** Whether `side` is being passed over right now, expiring a lapsed cooldown. */
@@ -877,11 +895,11 @@ export default function (pi: ExtensionAPI) {
   }
 
   /**
-   * All three sides, best first at this session's prompt size and the cards in
-   * force — "best" being `scoreSide`: the card's price plus the side's measured
-   * wait at `PI_ROUTER_VALUE_OF_TIME`. This is the router's whole policy: the
-   * first entry is the answer when pi can reach it, and the rest are the
-   * fallbacks.
+   * Every routable side, best first at this session's prompt size and the cards
+   * in force — "best" being `scoreSide`: the card's price plus the side's
+   * measured wait at `PI_ROUTER_VALUE_OF_TIME`. This is the router's whole
+   * policy: the first entry is the answer when pi can reach it, and the rest are
+   * the fallbacks. A side in `PAUSED_SIDES` never appears here.
    *
    * A side whose answer just degenerated is demoted to last, so every caller
    * inherits the avoidance — the sticky continuation path, the retry crossing, the
@@ -913,8 +931,10 @@ export default function (pi: ExtensionAPI) {
     const cheapest = rankedSides(tier);
     if (!preferredSide) return cheapest;
     // Sticky first, unless it is the side being passed over: the ranking has
-    // already put it last, and re-promoting it would undo the avoidance.
-    if (demoted(preferredSide)) return cheapest;
+    // already put it last, and re-promoting it would undo the avoidance. A
+    // paused side is not promoted either — a session resumed from before the
+    // pause would otherwise keep answering on the side the pause dropped.
+    if (demoted(preferredSide) || paused(preferredSide)) return cheapest;
     return [refFor(preferredSide), ...cheapest.filter((ref) => sideOf(ref) !== preferredSide)];
   }
 

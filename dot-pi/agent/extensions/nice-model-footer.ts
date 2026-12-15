@@ -63,6 +63,7 @@ const MODEL_ABBREVIATIONS: Record<string, string> = {
 	"deepseek/deepseek-flash": "DSv4.1Flash",
 	"deepseek/deepseek-flash-auto": "Auto",
 	"deepseek/deepseek-v4-pro": "DSv4Pro",
+	"deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1214": "v4.1F1214",
 	"deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1017": "v4.1F1017",
 	"xiaomi/mimo-v2.6-flash": "MiMoV2.6Flash",
 	"xiaomi/mimo-v2.6-pro": "MiMoV2.6Pro",
@@ -166,7 +167,7 @@ function footerModelLabel(model: { provider: string; id: string; name?: string }
 
 /**
  * Label for the model a virtual selection actually used, e.g. the arrow in
- * "Auto • high → v4.1F1017 (DeepInfra)". A curated label wins over the catalog
+ * "Auto • high → v4.1F1214 (DeepInfra)". A curated label wins over the catalog
  * name, which is long; because it also drops the provider words, the provider
  * goes back in parentheses so the footer still says which side answered — that
  * reported provider is what lets the caller drop a duplicate elsewhere on the
@@ -439,7 +440,7 @@ export default function (pi: ExtensionAPI) {
 					let rightSide = rightSideWithoutProvider;
 					// The prefix names who is answering. A routed label that already carries
 					// its own "(DeepInfra)" has said that, so the prefix is dropped rather
-					// than repeated: "Auto • high → v4.1F1017 (DeepInfra)" needs no
+					// than repeated: "Auto • high → v4.1F1214 (DeepInfra)" needs no
 					// "(deepseek)" in front of it.
 					if (footerData.getAvailableProviderCount() > 1 && ctx.model && !routedProvider) {
 						rightSide = `(${ctx.model.provider}) ${rightSideWithoutProvider}`;
