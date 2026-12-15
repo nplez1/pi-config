@@ -35,6 +35,11 @@ export default function (pi: ExtensionAPI) {
     if (url.hostname !== "api.individual.githubcopilot.com" || request.headers.get("authorization") !== "Bearer billing-fixture") {
       throw new Error("Unexpected destination or credential in Copilot fixture");
     }
+    for (const header of ["Editor-Version", "Editor-Plugin-Version", "Copilot-Integration-Id"]) {
+      if (!request.headers.get(header)) {
+        return new Response(`400 bad request: missing ${header} header for IDE auth`, { status: 400 });
+      }
+    }
     if (url.pathname === "/models") {
       if (process.env.COPILOT_FIXTURE_UNAVAILABLE) return Response.json({}, { status: 503 });
       const versioned = request.headers.get("x-github-api-version") === "2026-08-01";

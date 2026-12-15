@@ -1,6 +1,12 @@
 export const COPILOT_PROVIDER = "github-copilot";
 export const COPILOT_CONTEXT_API_VERSION = "2026-08-01";
 export const COPILOT_VERSION_HEADER = "X-GitHub-Api-Version";
+export const COPILOT_IDE_HEADERS: Readonly<Record<string, string>> = {
+  "User-Agent": "GitHubCopilotChat/0.35.0",
+  "Editor-Version": "vscode/1.107.0",
+  "Editor-Plugin-Version": "copilot-chat/0.35.0",
+  "Copilot-Integration-Id": "vscode-chat",
+};
 export const COPILOT_CHAT_ENDPOINTS = {
   "anthropic-messages": "/v1/messages",
   "openai-responses": "/responses",
@@ -36,10 +42,7 @@ export async function fetchCopilotCatalog(
     headers: {
       Accept: "application/json",
       Authorization: `Bearer ${apiKey}`,
-      "User-Agent": "GitHubCopilotChat/0.35.0",
-      "Editor-Version": "vscode/1.107.0",
-      "Editor-Plugin-Version": "copilot-chat/0.35.0",
-      "Copilot-Integration-Id": "vscode-chat",
+      ...COPILOT_IDE_HEADERS,
       ...(options.defaultTier ? {} : { [COPILOT_VERSION_HEADER]: COPILOT_CONTEXT_API_VERSION }),
     },
     redirect: "error",

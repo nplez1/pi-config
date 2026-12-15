@@ -1,6 +1,6 @@
 import { getModelType, type Api, type Credential, type Model, type Provider } from "@earendil-works/pi-ai";
 import {
-  COPILOT_CHAT_ENDPOINTS, COPILOT_CONTEXT_API_VERSION, COPILOT_PROVIDER, CopilotCatalogError,
+  COPILOT_CHAT_ENDPOINTS, COPILOT_CONTEXT_API_VERSION, COPILOT_IDE_HEADERS, COPILOT_PROVIDER, CopilotCatalogError,
   copilotVersionHeader, fetchCopilotCatalog, isDirectCopilotEndpoint, limit, record,
 } from "./copilot-long-context";
 
@@ -40,11 +40,30 @@ function catalogCost(billing: unknown): Model<Api>["cost"] | undefined {
   return long && inputTokensAbove ? { ...normal, tiers: [{ inputTokensAbove, ...long }] } : normal;
 }
 
+function hasHeader(headers: Record<string, string> | undefined, name: string): boolean {
+  const target = name.toLowerCase();
+  return Object.keys(headers ?? {}).some((key) => key.toLowerCase() === target);
+}
+
+function mergeDefaultHeaders(
+  defaults: Readonly<Record<string, string>>,
+  existing?: Record<string, string>,
+): Record<string, string> {
+  const missing = Object.fromEntries(Object.entries(defaults).filter(([key]) => !hasHeader(existing, key)));
+  return { ...missing, ...existing };
+}
+
 export function catalogModels(
   raw: unknown, priced: unknown, base: readonly Model<Api>[], baseUrl: string,
 ): Map<string, Model<Api>> {
   const result = new Map<string, Model<Api>>();
   const known = new Map(base.map((m) => [m.id, m]));
+  // Pi's Copilot transports only add dynamic headers; static IDE auth headers
+  // (Editor-Version, etc.) live on each model, so newly discovered models must
+  // inherit them from Pi's base catalog (or fall back to COPILOT_IDE_HEADERS).
+  const defaultHeaders = base.find((m) =>
+    Object.keys(COPILOT_IDE_HEADERS).every((key) => hasHeader(m.headers, key)),
+  )?.headers ?? COPILOT_IDE_HEADERS;
   const pricedRows = record(priced)?.data;
   const billing = new Map(Array.isArray(pricedRows) ? pricedRows.map(record).flatMap((row) => row ? [[row.id, row.billing] as const] : []) : []);
   for (const row of rows(raw)) {
@@ -74,6 +93,7 @@ export function catalogModels(
     // Only borrow transport-specific compatibility from the same API. Unknown
     // models use Pi's native Copilot transport defaults, not another model's flags.
     const template = existing?.api === api ? existing : undefined;
+    const headers = mergeDefaultHeaders(defaultHeaders, template?.headers ?? existing?.headers);
     result.set(row.id, {
       ...template,
       id: row.id, provider: COPILOT_PROVIDER, api, baseUrl: template?.baseUrl ?? baseUrl,
@@ -82,6 +102,7 @@ export function catalogModels(
       input: template?.input ?? (supports?.vision === true ? ["text", "image"] : ["text"]),
       contextWindow, maxTokens,
       cost: cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      headers,
     });
   }
   return result;
