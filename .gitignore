@@ -1,6 +1,7 @@
 # Local-only working state and any accidentally-added bulk.
 .DS_Store
 node_modules/
+__pycache__/
 *.pre-pi-config-*
 # Hand-made pre-change copies. Git history is the backup; these stay local.
 *.bak-*
