@@ -127,10 +127,9 @@ does not — the picker now uses `Container`, `Text` and `SelectList` only).
 ## What a mode does not do
 
 - **It does not change the model.** `Plan` in `subagents.json` is pinned to a
-  machine-owned judgment tier (`claude/opus` in the example seed, Neon on the
-  machine this was written on); the primary session keeps whatever `/model`
-  says. A mode switch must never spend the expensive tier as a side effect — use
-  `/model` when you want that.
+  machine-owned judgment tier, whatever that machine configures; the primary
+  session keeps whatever `/model` says. A mode switch must never spend the
+  expensive tier as a side effect — use `/model` when you want that.
 - **It does not reset the conversation.** Context is shared; the prompt and tool
   set change around it.
 - **It does not survive `/new`.** The mode is recorded in the session, so

@@ -17,19 +17,25 @@
   (`thinking: "high"` for agents; `effort: "high"` for workflows). Their model IDs
   come from `subagents.json`. If the shorthand has no configured agent type on this
   machine, say so and ask me which model to use.
-- **Neither external backend is usable on this machine.** `claude/*` needs the
-  Claude Code CLI and `agy/*` (Antigravity) needs the `agy` CLI; neither binary is
-  installed here and `subagents.json` carries `"agy": false`. So `claude/opus`,
-  `claude/sonnet`, `claude/fable`, `claude/haiku`, `agy/neon`, `agy/carbon` and
-  `agy/hydrogen` are never passed as a `model:` here, and a request that names one
-  is answered by the configured agent instead: **Opus**, **Sonnet**, **Fable**,
-  **Haiku**, **Neon**, **Carbon** and **Hydrogen** are *tiers*, not IDs — resolve
-  them through `subagents.json` (every judgment tier, **Opus** and **Neon** alike,
-  is the `Plan` agent at `thinking: "high"`), and if no agent type configured on
-  this machine matches, say the tier is unavailable here and ask. Never substitute
-  one backend for the other,
-  and never reach for a GUI app or an Orca worker to imitate it.
-- **A named *model* is a subagent model — not a GUI app, and not an Orca worker.** "Have Neon review this" and "Have Opus review this" both mean the `Plan` agent (`Agent({ subagent_type: "Plan" })` at its configured model — Neon on this machine, because the pin decides and not the tier I named). The orchestration skill's "have Codex (or Claude) review this and report back" rule covers a different *agent programme* or a separate Orca workspace, and it stops at models: unless I asked for an Orca worker or workspace, a bare model name is a subagent model — including when an Orca task you were handed names one for its own review pass. Starting a GUI app through `orca-np` to make a model review something is never what was asked — if the named model cannot be reached, say so instead of substituting a route.
+- **A tier spoken in my prompt is answered by `subagents.json`, not by a model
+  named at the spawn.** However I name the tier — a vendor, a family, a release —
+  it means the agent type `subagents.json` configures for that job, at whatever
+  model that file pins for it (a judgment tier is the `Plan` agent at
+  `thinking: "high"`). Never pass a `model:` of your own to answer it. If no agent
+  type configured on this machine matches, say the tier is unavailable here and
+  ask. Never substitute one backend for another, and never reach for a GUI app or
+  an Orca worker to imitate it.
+- **A named *model* is a subagent model — not a GUI app, and not an Orca worker.**
+  A model named in my prompt means `Agent({ subagent_type: … })` on the agent type
+  configured for that work, at its pinned model: the pin decides, not the name I
+  used. The orchestration skill's rule about handing work to another *agent
+  programme* and having it report back covers a different programme or a separate
+  Orca workspace, and it stops at models: unless I asked
+  for an Orca worker or workspace, a bare model name is a subagent model —
+  including when an Orca task you were handed names one for its own review pass.
+  Starting a GUI app through `orca-np` to make a model review something is never
+  what was asked — if the named model cannot be reached, say so instead of
+  substituting a route.
 - **Precedence:** an explicit model request in my prompt beats an agent type's
   configured default (`agentOverrides` in `subagents.json`). A model pinned in an
   agent's own `.md` frontmatter is authoritative and outranks the caller — if a
@@ -39,34 +45,38 @@
 - **Review, planning, verification and unblock passes run on the `Plan` agent at
   `thinking`/`effort` high.** Any automated step whose job is judgment — the
   agent-driver's planner, the adversarial PR reviewer, the unblock pass, an Orca
-  task that says "plan" or names a judgment tier — runs on that agent, and its
-  model is whatever `subagents.json` pins for `Plan` (Neon on this machine). Never
-  override it with an Opus model for planning: naming a tier at the spawn is how a
-  planner ends up on the expensive model the pin was chosen to avoid, and an
-  explicit `model:` outranks `agentOverrides`. That is the default whenever I did
-  not name a model; a model I name still wins.
-- **Fable is manual-only.** `claude/fable` stays fully available on a machine with
-  the Claude Code CLI — alias, picker row and docs all keep it — but it is never the
-  default for planning, review, unblock or any automated task. Use it only when I
-  ask for it by name; on this machine the backend is absent, so a Fable request is
-  reported as unavailable like any other backend-only tier.
+  task that says "plan" or names a judgment tier — runs on that agent, at whatever
+  model `subagents.json` pins for `Plan`. Never name a model or tier at the spawn
+  for planning work: an explicit `model:` outranks `agentOverrides`, so naming one
+  at the spawn is how a planner ends up on the expensive model the pin was chosen
+  to avoid. That is the default whenever I did not name a model; a model I name
+  still wins.
+- **A manual-only tier stays manual-only.** A role the roles file keeps for named
+  requests only — kept available, never a default for planning, review, unblock or
+  any automated task — is used only when I ask for it by name. Where its backend
+  is absent on this machine, a request for it is reported as unavailable like any
+  other backend-only tier.
 
 ### Resolving IDs
 
 - Resolve pi models from `enabledModels` in `~/.pi/agent/settings.json`; `models-store.json` holds the full registry. Never invent an ID.
 - **`claude/*` is the exception: it is not a model pi serves.** Nothing under it resolves through `enabledModels`, so it never appears in the model picker; when `scopeModels` is on, a `claude/…` or `claude/*` entry in that list is how the backend is opted in, and without one a caller-supplied `claude/*` model is refused. It IS valid everywhere a *subagent* or *workflow* model is given — agent frontmatter `model:`, the `Agent` tool's `model` parameter, `subagents.json` overrides, and workflow steps. Never the *session* model: pi's own session machinery needs a registry model.
-- **`agy/*` is the same exception**, for the Antigravity CLI: not a pi-served model, never a session model, valid wherever a subagent or workflow model is given; with `scopeModels` on it is opted in the same way, by an exact `agy/neon` entry or `agy/*` in `enabledModels`. The switch that hides it entirely is `"agy": false` in `subagents.json` — this seed carries `true`, so a machine that never set the key is on. A machine that the previous seed switched OFF carries an explicit `false`, and the installer never overwrites it: flip that one by hand.
-- **Neither is installed on this machine**, so both are refused rather than retried under another spelling: there is no `claude` CLI, no `agy` CLI, and `subagents.json` carries `"agy": false`. A request naming `claude/*` or `agy/*` is answered by the configured agent type (see above) or reported unavailable — never by a substitute route.
-- **Never pass** a bare name (`sonnet`) or a shorthand (`Opus`) as the `model:` value itself, an empty string, or a doubled provider prefix (`fireworks/accounts/fireworks/models/...`).
+- **`agy/*` is the same exception**, for the Antigravity CLI: not a pi-served model, never a session model, valid wherever a subagent or workflow model is given; with `scopeModels` on it is opted in the same way, by an exact `agy/<model>` entry or `agy/*` in `enabledModels`. The switch that hides it entirely is `"agy": false` in `subagents.json` — this seed carries `true`, so a machine that never set the key is on. A machine that the previous seed switched OFF carries an explicit `false`, and the installer never overwrites it: flip that one by hand.
+- **Neither backend is reachable where its CLI is absent.** Each of those prefixes
+  needs its own CLI installed, and `subagents.json`'s `"agy"` switch can turn the
+  Antigravity one off outright. A request naming one is answered by the configured
+  agent type (see above) or reported unavailable — never retried under another
+  spelling, and never by a substitute route.
+- **Never pass** a bare name or a shorthand as the `model:` value itself, an empty string, or a doubled provider prefix (`fireworks/accounts/fireworks/models/...`).
 - **Never request `deepseek/deepseek-v4-pro`.** It is disabled by policy on every machine this config seeds: dropped from `enabledModels` on 2026-10-15 because orchestrators kept reading the workhorse glob and pinning general-purpose agents to it unprompted. Never as a session model, an `Agent`/`SubagentWorkflow` model, an agent frontmatter pin, or a `subagents.json` default. A machine can disable more models by listing them under `never` in the roles file — treat that list the same way, and if a prompt asks for a disabled model, say it is disabled and stop.
 - If a requested model is not enabled, say so and stop. Do not pick a lookalike.
 
-### Cost policy — `claude/*` is the expensive tier
+### Cost policy — a provider-backed tier is the expensive one
 
-- Treat every `claude/*` model as expensive: it bills my Claude subscription, so ration it deliberately.
+- Treat every tier whose ID is a CLI backend or a paid provider account as expensive: it bills a subscription, so ration it deliberately.
 - **Workhorse** (exploration, implementation, mechanical edits): every ID in `workhorse` in `~/.config/pi-config/model-roles.json`, plus whatever `subagents.json` configures for the `Explore` agent. Named exactly as each file writes it, never as a provider glob (`xiaomi/*`, `deepseek/*`) — the globs also cover the more expensive pro tiers, which is what put v4-pro into subagent spawns.
-- **Expensive, planning and review only**: the Claude Code backend where it is installed — `claude/opus`, `claude/sonnet`, `claude/fable` — plus whatever `subagents.json` pins for the `Plan` agent, which is this machine's judgment tier (Neon here, not an Opus model). **Review, planning, verification and unblock work runs on that `Plan` pin at `thinking`/`effort` high** — the pin is where the judgment lives, and the fact that the sink is called judgment is not a reason to spend an Opus model on it; a cheaper expensive tier is for work that does not need one. `claude/fable` is **manual-only**: kept available where the CLI exists, never a default for planning, review, unblock or any automated task.
-- **`agy/*` is billed against a Google AI Pro quota rather than per token** — measured in print mode on 1.5.20 and 1.5.22 at 1.04x per token, with 3.11x less quota and 3.22x fewer tokens per run for the system prompt alone — so it is not in the `claude/*` expensive tier and needs no rationing on cost grounds; a run writes a Custom Agent (its `tools:` list restricts what the model is offered), except for structured output, which falls back to an `AGENTS.md` prompt. **None of that route is reachable on this machine**: `subagents.json` carries `"agy": false` and there is no `agy` CLI, so no `agy/*` model is ever passed here. It stays documented because the seed enables it elsewhere.
+- **Expensive, planning and review only**: whatever `subagents.json` pins for the `Plan` agent, which is this machine's judgment tier. **Review, planning, verification and unblock work runs on that `Plan` pin at `thinking`/`effort` high** — the pin is where the judgment lives, and the fact that the sink is called judgment is not a reason to spend a more expensive model on it; a cheaper expensive tier is for work that does not need one.
+- **`agy/*` is billed against a Google AI Pro quota rather than per token** — measured in print mode on 1.5.20 and 1.5.22 at 1.04x per token, with 3.11x less quota and 3.22x fewer tokens per run for the system prompt alone — so it is not in that expensive tier and needs no rationing on cost grounds; a run writes a Custom Agent (its `tools:` list restricts what the model is offered), except for structured output, which falls back to an `AGENTS.md` prompt. It stays documented because the seed enables it.
 
 ## Bash tool timeouts — the unit is seconds
 
