@@ -70,6 +70,7 @@ const MODEL_ABBREVIATIONS: Record<string, string> = {
 	"typesafe/jev-latest": "Jev",
 	"fireworks/accounts/fireworks/models/deepseek-v4p1-flash": "DSv4.1Flash",
 	"fireworks/accounts/fireworks/models/deepseek-v4p1-flash-1017": "DSv4.1Flash1017",
+	"fireworks/accounts/fireworks/models/deepseek-v4p1-flash-1214": "DSv4.1Flash1214",
 	"fireworks/accounts/fireworks/models/deepseek-v4-flash-0731": "DSv4Flash0731",
 	"fireworks/accounts/fireworks/models/ember-1": "Ember1",
 	"fireworks/accounts/fireworks/models/glm-5p3": "GLM5.3",

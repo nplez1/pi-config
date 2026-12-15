@@ -135,6 +135,55 @@
             "supportsOpenAIGrammarTools": true
           },
           "type": "chat"
+        },
+        {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra",
+          "api": "openai-responses",
+          "baseUrl": "https://api.githubcopilot.com",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 8,
+            "output": 40,
+            "cacheRead": 0.4,
+            "cacheWrite": 10,
+            "tiers": [
+              {
+                "inputTokensAbove": 272000,
+                "input": 16,
+                "output": 60,
+                "cacheRead": 0.8,
+                "cacheWrite": 20
+              }
+            ]
+          },
+          "contextWindow": 272000,
+          "maxTokens": 128000,
+          "headers": {
+            "User-Agent": "GitHubCopilotChat/0.35.0",
+            "Editor-Version": "vscode/1.107.0",
+            "Editor-Plugin-Version": "copilot-chat/0.35.0",
+            "Copilot-Integration-Id": "vscode-chat"
+          },
+          "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": "max"
+          },
+          "compat": {
+            "supportsMidConvoSystemMessages": true,
+            "supportsAdditionalTools": true,
+            "supportsOpenAIGrammarTools": true
+          },
+          "type": "chat"
         }
       ],
       "modelOverrides": {
@@ -267,9 +316,61 @@
       ]
     },
     "m5-omlx": {
-      "baseUrl": "http://100.98.144.27:8033/v1",
+      "baseUrl": "http://192.168.1.75:8033/v1",
       "api": "openai-completions",
+      "apiKey": "${M5_OMLX_API_KEY}",
       "models": [
+        {
+          "id": "Qwen4-35B-A3B-Uncensored-MLX-oQ4e-MTP",
+          "name": "Qwen4-35B Uncensored oQ4e + MTP (M5 Max)",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "thinkingLevelMap": {
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "xhigh",
+            "xhigh": "xhigh",
+            "max": "xhigh"
+          },
+          "compat": {
+            "thinkingFormat": "chat-template",
+            "maxTokensField": "max_tokens",
+            "chatTemplateKwargs": {
+              "enable_thinking": {
+                "$var": "thinking.enabled"
+              },
+              "preserve_thinking": true,
+              "reasoning_effort": {
+                "$var": "thinking.effort",
+                "omitWhenOff": true
+              }
+            }
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 262144,
+          "samplingParams": {
+            "temperature": 1,
+            "top_p": 0.95,
+            "top_k": 20,
+            "repetition_penalty": 1
+          },
+          "samplingParamsByThinkingLevel": {
+            "off": {
+              "temperature": 0.7,
+              "top_p": 0.8
+            }
+          }
+        },
         {
           "id": "Qwen3.8-27B-Uncen-oQ4e",
           "name": "Qwen3.8-27B Uncensored oQ4e + MTP (M5 Max)",
@@ -428,6 +529,52 @@
             "supportsCacheControlOnTools": false,
             "supportsLongCacheRetention": false
           }
+        },
+        {
+          "id": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+          "name": "DeepSeek v4.1 Flash 1214",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0.3,
+            "output": 1.2,
+            "cacheRead": 0.006,
+            "cacheWrite": 0
+          },
+          "contextWindow": 1048576,
+          "maxTokens": 384000,
+          "api": "anthropic-messages",
+          "baseUrl": "https://api.fireworks.ai/inference",
+          "compat": {
+            "allowEmptySignature": true,
+            "sendSessionAffinityHeaders": true,
+            "supportsEagerToolInputStreaming": false,
+            "supportsCacheControlOnTools": false,
+            "supportsLongCacheRetention": false,
+            "forceAdaptiveThinking": true
+          },
+          "thinkingLevelMap": {
+            "off": "none",
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+          },
+          "inputLimits": {
+            "images": {
+              "resize": {
+                "maxWidth": 2000,
+                "maxHeight": 2000,
+                "maxBytes": 4718592,
+                "jpegQuality": 80
+              }
+            }
+          }
         }
       ],
       "modelOverrides": {
@@ -439,6 +586,15 @@
         },
         "accounts/fireworks/models/ember-1": {
           "name": "Ember-1"
+        },
+        "accounts/fireworks/models/glm-5p3": {
+          "name": "GLM-5.3"
+        },
+        "accounts/fireworks/models/glm-5p3-flash": {
+          "name": "GLM-5.3 Flash"
+        },
+        "accounts/fireworks/routers/deepseek-flash-latest": {
+          "name": "deepseek-flash-latest"
         }
       }
     }
