@@ -304,6 +304,9 @@ pi-bolt/                          -> ~/.pi/agent/pi-bolt-bundles
   pi-bolt-subagents/  pi-bolt-web-access/
 tools/pat/                        -> ~/.local/bin/pat   (see tools/pat/README.md)
   pat.mjs                         PAT inventory, peer sync, expiry watch
+tools/agent-env/                  the login environment, for shells that have no login
+  capture.mjs                     -> ~/.local/bin/pi-agent-env   (see tools/agent-env/README.md)
+  agent-env.sh                    -> ~/.config/pi-config/agent-env.sh  (shellCommandPrefix)
 ```
 
 `settings.json` refers to the forks as `plugins/<name>`, which pi resolves
@@ -318,6 +321,32 @@ upstream history so it can be merged rather than re-forked.
 The installer replaces the old npm package entry on existing machines, preserving
 its resource filters. Restart Pi or run `/reload` after installing; a Pi-Bolt
 recompile can restore compiled-extension startup speed.
+
+## Agent shell environment (`pi-agent-env`)
+
+pi's `bash` tool runs `bash -c`: non-interactive, non-login, and therefore reads
+no startup file at all. `.zprofile` is zsh's login file besides, so no bash flag
+would reach it. Everything an agent needs from the profile — `P4PORT`,
+`ARTIFACTORY_*`, `JIRA_TOKEN`, `ANDROID_HOME`, `NODE_OPTIONS`, `LANG` — was
+missing from every command, and the failures looked like 401s and broken builds
+rather than a missing shell.
+
+`tools/agent-env/capture.mjs` asks real zsh shells what the environment is and
+writes a flat export file; `agent-env.sh` sources it from `shellCommandPrefix`
+before every command, and re-captures when a profile is newer. Profiles stay the
+only place a variable is edited. `install.sh` links both files and runs the first
+capture, so a new machine is wired in one install (each machine captures its own
+profile; nothing machine-specific is shared through this repo).
+
+The capture is **hermetic and caller-independent**: the probes run in a scrubbed
+environment, and the reference is the same shell with startup files disabled, so
+what lands in the cache is the profile's delta — identical whether it was run
+from a terminal, from an agent's bash tool, or by the shim. That property is what
+the first version lacked (subtracting the *caller's* environment wrote nothing
+when the caller was a terminal), and the reason a machine could sit with a cache
+that was two variables long, newer than every profile, and reported `up to date`.
+`pi-agent-env --check` now compares contents against a fresh capture, not just
+timestamps, and prints what is missing.
 
 ## PAT inventory (`pat`)
 

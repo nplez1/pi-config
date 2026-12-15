@@ -27,7 +27,7 @@ const posixGit = (name, fn) => test(name, {
 
 // Run the entire installer against a disposable repo and HOME. PATH contains
 // only explicitly linked system utilities and the commands each test supplies.
-function fixture(t, { brew = true, fd = false, rg = false, failure = false, noInstall = false } = {}) {
+function fixture(t, { brew = true, fd = false, rg = false, failure = false, noInstall = false, zsh = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-config-brew-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const repo = path.join(root, 'repo with spaces');
@@ -62,7 +62,7 @@ function fixture(t, { brew = true, fd = false, rg = false, failure = false, noIn
   }
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   if (gitBinary) fs.symlinkSync(gitBinary, path.join(bin, 'git'));
-  for (const [name, present] of [['fd', fd], ['rg', rg]]) {
+  for (const [name, present] of [['fd', fd], ['rg', rg], ['zsh', zsh]]) {
     if (present) fs.symlinkSync('/usr/bin/true', path.join(bin, name));
   }
   if (brew) {
@@ -90,7 +90,7 @@ done
     PI_CONFIG_SKIP_PLUGINS: '1', PI_CONFIG_SKIP_PIBOLT: '1',
   };
   return {
-    home, bin, log, env, repo,
+    root, home, bin, log, env, repo,
     run: (...args) => execFileSync('/bin/bash', [path.join(repo, 'install.sh'), ...args], { env, encoding: 'utf8' }),
     calls: () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [],
   };
@@ -276,7 +276,7 @@ posix('capture and uninstall never invoke brew, even with missing commands', t =
   // returns a failure for absent targets, independently of this brew setup.
   for (const relative of [
     '.pi/agent/models.json', '.pi/agent/AGENTS.md', '.local/bin/pi-auto-project-skills',
-    '.local/bin/pat',
+    '.local/bin/pat', '.local/bin/pi-agent-env', '.config/pi-config/agent-env.sh',
     '.pi/web-search.json', '.config/rpiv-todo/config.json',
     '.config/pi-smart-compaction/config.json', '.pi/agent/plugins', '.pi/agent/pi-bolt-bundles',
   ]) {
@@ -286,6 +286,45 @@ posix('capture and uninstall never invoke brew, even with missing commands', t =
   }
   assert.match(f.run('uninstall'), /Removing symlinks/);
   assert.deepEqual(f.calls(), []);
+});
+
+posix('runs the pi-agent-env capture once linked, and a dry run only reports it', t => {
+  const f = fixture(t, { fd: true, rg: true, zsh: true });
+  const dir = path.join(f.repo, 'tools/agent-env');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'agent-env.sh'), '# shim\n');
+  const log = path.join(f.root, 'agent-env.log');
+  fs.writeFileSync(path.join(dir, 'capture.mjs'), `#!/bin/sh
+printf '%s\\n' "$*" >> "$AGENT_ENV_LOG"
+mkdir -p "$HOME/.config/pi-config"
+printf '%s\\n' '# pi-agent-env v2 exports=1' > "$HOME/.config/pi-config/agent-env.cache.sh"
+echo "captured 1 variables via zsh login+interactive -> $HOME/.config/pi-config/agent-env.cache.sh"
+`, { mode: 0o755 });
+  f.env.AGENT_ENV_LOG = log;
+
+  assert.match(f.run('--dry-run'), /would\s+pi-agent-env/);
+  assert.equal(fs.existsSync(log), false, 'a dry run does not capture');
+  assert.equal(fs.existsSync(path.join(f.home, '.config/pi-config/agent-env.cache.sh')), false);
+
+  assert.match(f.run(), /ok\s+captured 1 variables via zsh/);
+  assert.ok(fs.existsSync(log), 'install runs the capture, not only the shim');
+  assert.ok(fs.existsSync(path.join(f.home, '.config/pi-config/agent-env.cache.sh')));
+});
+
+posix('agent-env capture is skippable and nonfatal when it fails', t => {
+  const f = fixture(t, { fd: true, rg: true, zsh: true });
+  const dir = path.join(f.repo, 'tools/agent-env');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'agent-env.sh'), '# shim\n');
+  fs.writeFileSync(path.join(dir, 'capture.mjs'), '#!/bin/sh\necho boom >&2\nexit 1\n', { mode: 0o755 });
+
+  const failed = f.run();
+  assert.match(failed, /SKIP\s+capture failed/);
+  assert.match(failed, /boom/);
+  assert.match(failed, /Done \(/);
+
+  f.env.PI_CONFIG_SKIP_AGENT_ENV = '1';
+  assert.match(f.run(), /skip\s+PI_CONFIG_SKIP_AGENT_ENV=1/);
 });
 
 // ---- pruning -----------------------------------------------------------------

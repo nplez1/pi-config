@@ -1,5 +1,6 @@
 {
   "defaultThinkingLevel": "high",
+  "shellCommandPrefix": "[ -r \"$HOME/.config/pi-config/agent-env.sh\" ] && . \"$HOME/.config/pi-config/agent-env.sh\"",
   "defaultTools": [
     "+codemode"
   ],

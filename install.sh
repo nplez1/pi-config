@@ -52,6 +52,7 @@
 # Env: PI_CONFIG_SKIP_PLUGINS=1  skip submodule fetch + npm install (offline test)
 #      PI_CONFIG_SKIP_PIBOLT=1   skip installing/compiling/swapping Pi-Bolt (offline test)
 #      PI_CONFIG_SKIP_BREW=1     skip installing search tools with Homebrew (offline test)
+#      PI_CONFIG_SKIP_AGENT_ENV=1 skip the login-environment capture (offline test)
 #
 set -euo pipefail
 
@@ -208,6 +209,8 @@ portable_targets() {
     "dot-pi/agent/AGENTS.md"               "$HOME/.pi/agent/AGENTS.md" \
     "pi-bolt/pi-auto-project-skills"       "$HOME/.local/bin/pi-auto-project-skills" \
     "tools/pat/pat.mjs"                    "$HOME/.local/bin/pat" \
+    "tools/agent-env/capture.mjs"           "$HOME/.local/bin/pi-agent-env" \
+    "tools/agent-env/agent-env.sh"          "$HOME/.config/pi-config/agent-env.sh" \
     "dot-pi/web-search.json"               "$HOME/.pi/web-search.json" \
     "dot-config/rpiv-todo/config.json"     "$HOME/.config/rpiv-todo/config.json" \
     "dot-config/pi-smart-compaction/config.json" "$HOME/.config/pi-smart-compaction/config.json"
@@ -414,6 +417,25 @@ fi
 echo
 echo "Portable files (symlinked):"
 while IFS=$'\t' read -r rel dst; do link "$rel" "$dst"; done < <(portable_targets)
+
+# The shim captures lazily on the first agent command, but doing it here makes a
+# fresh machine work from its first turn instead of after one failed command.
+echo
+echo "Agent shell environment (pi-agent-env):"
+if [ "${PI_CONFIG_SKIP_AGENT_ENV:-0}" = "1" ]; then
+  echo "  skip     PI_CONFIG_SKIP_AGENT_ENV=1"
+elif [ "$MODE" = "dry-run" ]; then
+  echo "  would    pi-agent-env  (capture the login shell's environment once)"
+elif [ ! -x "$HOME/.local/bin/pi-agent-env" ]; then
+  echo "  SKIP     pi-agent-env not linked; the shellCommandPrefix shim captures on first use"
+elif ! command -v zsh >/dev/null 2>&1; then
+  echo "  SKIP     zsh not on PATH; the profiles this captures are zsh's"
+elif env_capture="$("$HOME/.local/bin/pi-agent-env" 2>&1)"; then
+  echo "  ok       $env_capture"
+else
+  echo "  SKIP     capture failed; the shellCommandPrefix shim retries on the next agent command"
+  printf '%s\n' "$env_capture" | sed 's/^/  /'
+fi
 
 echo
 echo "Machine-owned files (seeded once, never overwritten):"
