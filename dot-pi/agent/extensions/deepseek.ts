@@ -17,25 +17,24 @@
 // wall clock (peak = 2x off-peak, see shared/deepseek-schedule.ts) and rotates
 // the checkpoint under a fixed id, so `deepseek-flash` IS 1214 as of
 // 2026-12-14. DeepInfra pins one id per checkpoint and resells 1214 flat with a
-// promo discount. IsoQuant resells it flat at a fifth of DeepSeek's input rate,
-// with no peak tier and no promo — but it still sells 1017, so it is paused in
-// `PAUSED_SIDES` and no longer routed to. This extension
+// promo discount. IsoQuant resells 1214 flat as `deepseek-v4.1-flash` at
+// $0.06/$0.39/$0.005 per 1M, with no peak tier and no promo; its 1017 pin was
+// replaced on 2026-12-17, so the side is routable again. This extension
 // registers the DeepInfra side and a virtual model,
 // `deepseek/deepseek-flash-auto`, that picks a physical provider per request.
 // IsoQuant's provider is registered by a MACHINE-LOCAL extension, so this file
 // treats that side as optional: a side pi cannot resolve is not a candidate,
 // which is also how a machine with no DeepInfra key keeps working.
 //
-//   peak      -> DeepInfra while its promo is live, else DeepSeek
-//   off-peak  -> DeepInfra while its promo is live, else DeepSeek
-//
-// (Were IsoQuant routable it would take the peak tier over DeepSeek direct at
-// 0.60x that card; it stays out because it serves the previous checkpoint.)
+// With the measured wait priced in (the default): below 524K IsoQuant wins at
+// both tiers; past 524K DeepSeek direct is the fastest and wins on price plus wait.
+// Price-only (`PI_ROUTER_VALUE_OF_TIME=0`): peak goes to IsoQuant, and off-peak
+// goes to IsoQuant on a short prompt and DeepSeek from ~65K up.
 //
 // Neither line is pre-decided, and neither is a branch in this file. Every
 // request prices all available cards at this machine's measured token mix and
 // cache behaviour and takes the cheapest; the lines above are just what
-// that arithmetic returns for the rates in force on 2026-12-14. No side is
+// that arithmetic returns for the rates in force on 2026-12-17. No side is
 // assumed to win any tier — a change to one card, to the mix, or to a measured
 // cache ratio changes the answer on its own.
 //
@@ -57,20 +56,20 @@
 // What that arithmetic currently says, so a reader can sanity-check it against
 // any rate change (per billion tokens, this machine's mix, 200K prompt):
 //
-//   DeepSeek off-peak  $5.06   IsoQuant          $6.09   ($6.13 aggregate)
+//   DeepSeek off-peak  $5.06   IsoQuant          $6.20   ($6.28 aggregate)
 //   DeepSeek peak     $10.11  DeepInfra @51%    $4.26
 //   DeepInfra list     $8.70
 //
-// IsoQuant is the cheapest side at peak whenever DeepInfra's promo lapses — 0.60x
+// IsoQuant is the cheapest side at peak whenever DeepInfra's promo lapses — 0.61x
 // DeepSeek's peak card at 200K — and it beats DeepSeek off-peak on a short
-// prompt, where its 4.3x cheaper input rate more than covers the extra misses.
-// From ~65K up off-peak it is third, and while a deep DeepInfra promo is live it
-// is third everywhere: 27% off DeepInfra's list is enough to undercut it at
-// 524K, 49% at a short prompt. Its cache is never the argument, by design: the
-// measured ratios are 1.23 at short prompts and 0.75-0.85 above 65K, so it holds
-// a prefix about as well as DeepSeek direct does. None of that is in force while
-// the side is paused — `PAUSED_SIDES` in shared/deepseek-schedule.ts — and this
-// paragraph is what to re-read when it comes back on 1214.
+// prompt, where its input rate is 0.4x DeepSeek's off-peak card (2.5x cheaper).
+// From ~65K up off-peak DeepSeek's own card wins; a deep DeepInfra promo can
+// undercut IsoQuant too (27% off its list is enough at 524K, 41% at a short
+// prompt). Its cache is never the argument, by design: the measured ratios are
+// 1.23 at short prompts and 0.75-0.85 above 65K, so it holds a prefix about as
+// well as DeepSeek direct does. Those cache and latency tables were measured on
+// the 1017 checkpoint and still describe the router until they are re-measured
+// on 1214 traffic.
 //
 //  - Promos. DeepInfra discounts its list price from time to time (51% off on
 //    2026-11-01, so $0.098/$0.294/$0.00294). On those cards its list price is

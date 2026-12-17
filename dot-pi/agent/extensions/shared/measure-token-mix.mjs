@@ -8,7 +8,7 @@
 //   node dot-pi/agent/extensions/shared/measure-token-mix.mjs --since 2026-10-14 --until 2026-11-01T09:00Z
 //   node dot-pi/agent/extensions/shared/measure-token-mix.mjs --provider deepinfra
 //   node dot-pi/agent/extensions/shared/measure-token-mix.mjs --provider isoquant \
-//     --model deepseek-v4.1-flash-1017-fast
+//     --model deepseek-v4.1-flash
 //   node dot-pi/agent/extensions/shared/measure-token-mix.mjs --penalty
 //   node dot-pi/agent/extensions/shared/measure-token-mix.mjs --latency --since 2026-11-13
 //
@@ -55,12 +55,12 @@ function timestampOf(message) {
   }
   return parsed;
 }
-// The checkpoints the router swaps between, so those are the defaults. IsoQuant
-// stays listed: its sessions are still worth measuring even while it is paused.
+// The checkpoints the router swaps between, so those are the defaults. Old
+// 1017 transcripts still need `--model deepseek-v4.1-flash-1017-fast`.
 const DEFAULT_MODEL = {
   deepseek: "deepseek-flash",
   deepinfra: "deepseek-ai/DeepSeek-V4.1-Flash-1214",
-  isoquant: "deepseek-v4.1-flash-1017-fast",
+  isoquant: "deepseek-v4.1-flash",
 };
 const MODEL = flag("model", DEFAULT_MODEL[PROVIDER] ?? "");
 /** Sessions shorter than this are mostly first-turn cache misses, not usage. */

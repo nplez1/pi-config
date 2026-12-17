@@ -42,11 +42,10 @@ function assertCost(cost: Record<string, number>, basis: { input: number; output
 
 const DEEPSEEK = { provider: "deepseek", id: "deepseek-flash" };
 const DEEPINFRA = { provider: "deepinfra", id: "deepseek-ai/DeepSeek-V4.1-Flash-1214" };
-// IsoQuant still serves the previous checkpoint, so it is declared but paused —
-// see PAUSED_SIDES. Tests below use it for exactly that.
-const ISOQUANT = { provider: "isoquant", id: "deepseek-v4.1-flash-1017-fast" };
+const ISOQUANT = { provider: "isoquant", id: "deepseek-v4.1-flash" };
 /** The sides a machine without the IsoQuant extension has — the common case. */
 const SIDES = ["deepseek", "deepinfra"];
+const ALL_SIDES = [...SIDES, "isoquant"];
 
 interface FakeRegistry {
   find(provider: string, id: string): unknown;
@@ -519,29 +518,22 @@ describe("router prices the context size the last turn reported", () => {
   });
 });
 
-// IsoQuant still serves DeepSeek-V4.1-Flash-1017 while both other sides serve
-// 1214, so it is declared but paused (`PAUSED_SIDES`). These pin what the pause
-// has to mean: its card never wins, at any tier, however it prices — while the
-// side's definition and rate card keep resolving for landed-turn attribution,
-// and the registry re-check narrows to the sides actually in play.
-describe("a paused IsoQuant side", () => {
-  test("routes exactly as a machine without it does", async () => {
+// A third side changes the answer only where a third card can win, so these pin
+// the cases the two-side table cannot express: peak without a promo (IsoQuant),
+// off-peak on a fresh short prompt (IsoQuant's input rate), the huge-context
+// fallback (DeepSeek), and a failover that has to pick the NEXT-cheapest side
+// rather than a fixed "other" one.
+describe("router with IsoQuant registered", () => {
+  test("routes to one of the three sides when the registry is healthy", async () => {
     for (const tier of ["peak", "off-peak"] as const) {
-      for (const discount of [0, 0.51]) {
-        process.env.PI_DEEPSEEK_TIER = tier;
-        stubPricing(async () => pricingResponse(0.2, 0.6, 0.006, discount));
-        const withIsoQuant = (await (await harness(threeSides)).routeAsPi()).model.provider;
-        const without = (await (await harness(healthy)).routeAsPi()).model.provider;
-        expect(withIsoQuant).toBe(without);
-      }
+      process.env.PI_DEEPSEEK_TIER = tier;
+      expect(ALL_SIDES).toContain((await (await harness(threeSides)).routeAsPi()).model.provider);
     }
   });
 
-  test("re-checks only the sides it may send to, instead of every declared side", async () => {
-    // A stale credential snapshot has to be rebuilt for the sides in play: the
-    // side that answers the retry is chosen after the refresh, not before it. A
-    // paused side cannot answer, so asking pi to re-check it is a request that
-    // can only fail.
+  test("re-checks every side in play, instead of only the winner", async () => {
+    // A stale credential snapshot has to be rebuilt for all of them: the side
+    // that answers the retry is chosen after the refresh, not before it.
     process.env.PI_DEEPSEEK_TIER = "off-peak";
     const reg = registry({
       sides: [DEEPSEEK, DEEPINFRA, ISOQUANT],
@@ -550,9 +542,15 @@ describe("a paused IsoQuant side", () => {
       recheck: true,
     });
     const { routeAsPi } = await harness(reg);
-    expect(SIDES).toContain((await routeAsPi()).model.provider);
+    expect((await routeAsPi()).model.provider).toBe("isoquant");
     expect(reg.refreshes).toHaveLength(1);
-    expect([...reg.refreshes[0]].sort()).toEqual([...SIDES].sort());
+    expect([...reg.refreshes[0]].sort()).toEqual([...ALL_SIDES].sort());
+  });
+
+  test("takes IsoQuant at peak once DeepInfra is back at list price", async () => {
+    process.env.PI_DEEPSEEK_TIER = "peak";
+    stubPricing(async () => pricingResponse(0.2, 0.6, 0.006, 0));
+    expect((await (await harness(threeSides)).routeAsPi()).model.provider).toBe("isoquant");
   });
 
   test("still takes DeepInfra at peak while its promo is deep", async () => {
@@ -561,46 +559,43 @@ describe("a paused IsoQuant side", () => {
     expect((await (await harness(threeSides)).routeAsPi()).model.provider).toBe("deepinfra");
   });
 
-  test("takes DeepInfra at peak at list price too, rather than the paused card", async () => {
-    // With IsoQuant routable this was its tier: 0.60x DeepSeek's peak card at
-    // 200K. Paused, the ranking goes on to the next routable side.
-    process.env.PI_DEEPSEEK_TIER = "peak";
-    stubPricing(async () => pricingResponse(0.2, 0.6, 0.006, 0));
-    expect((await (await harness(threeSides)).routeAsPi()).model.provider).toBe("deepinfra");
-  });
-
-  test("takes DeepSeek off-peak on a fresh, short prompt", async () => {
-    // With IsoQuant routable this was its case: a fifth of DeepSeek's input rate,
-    // and no cache on a session's first request to reward DeepSeek's cache read.
+  test("takes IsoQuant off-peak on a fresh, short prompt", async () => {
+    // Its input rate is 0.4x DeepSeek's off-peak card, and on a session's first
+    // request there is no cache to reward DeepSeek's cheaper cache read yet.
     process.env.PI_DEEPSEEK_TIER = "off-peak";
     stubPricing(async () => pricingResponse(0.2, 0.6, 0.006, 0));
-    expect((await (await harness(threeSides)).routeAsPi()).model.provider).toBe("deepseek");
+    expect((await (await harness(threeSides)).routeAsPi()).model.provider).toBe("isoquant");
   });
 
-  test("counts the prompt size a paused side's turn reported", async () => {
-    // The size tracking is per-conversation, not per-provider. A session resumed
-    // on a turn IsoQuant answered still has to move the band into the size where
-    // DeepInfra's cache loses, or the router keeps buying a cache that is gone.
+  test("drops IsoQuant past 524K off-peak, where DeepSeek's cache wins", async () => {
     process.env.PI_DEEPSEEK_TIER = "off-peak";
-    stubPricing(async () => pricingResponse(0.2, 0.6, 0.006, 0.51));
-    const resumed = await harness(threeSides);
-    expect((await resumed.routeAsPi()).model.provider).toBe("deepinfra");
-    reportPrompt(resumed.handlers, 600_000, "isoquant");
-    expect((await resumed.routeAsPi()).model.provider).toBe("deepseek");
+    stubPricing(async () => pricingResponse(0.2, 0.6, 0.006, 0));
+    const { routeAsPi, handlers } = await harness(threeSides);
+    reportPrompt(handlers, 600_000, "isoquant");
+    expect((await routeAsPi()).model.provider).toBe("deepseek");
+  });
+
+  test("counts the prompt size an IsoQuant turn reported", async () => {
+    // The size tracking is per-conversation, not per-provider; an IsoQuant turn
+    // must move the band exactly as a DeepInfra one does.
+    process.env.PI_DEEPSEEK_TIER = "off-peak";
+    stubPricing(async () => pricingResponse(0.2, 0.6, 0.006, 0));
+    const shortPrompt = await harness(threeSides);
+    expect((await shortPrompt.routeAsPi()).model.provider).toBe("isoquant");
+    reportPrompt(shortPrompt.handlers, 600_000, "isoquant");
+    expect((await shortPrompt.routeAsPi()).model.provider).toBe("deepseek");
   });
 
   test("crosses a failed side to the next-cheapest, not to a fixed other side", async () => {
     process.env.PI_DEEPSEEK_TIER = "peak";
     stubPricing(async () => pricingResponse(0.2, 0.6, 0.006, 0));
-    // Peak at list: DeepInfra is first and DeepSeek second, with the third card
-    // out of play, so failing DeepInfra must land on DeepSeek.
+    // Peak with DeepInfra at list: IsoQuant is first, DeepInfra second, DeepSeek
+    // last. Failing DeepInfra must therefore land on IsoQuant.
     const { route } = await harness(threeSides, "retry", { failed: DEEPINFRA });
-    expect((await route()).model.provider).toBe("deepseek");
+    expect((await route()).model.provider).toBe("isoquant");
   });
 
-  test("crosses away from the paused side when it is the one that failed", async () => {
-    // A turn that was already on IsoQuant when it broke: the retry crosses to the
-    // cheapest routable side instead of trying to stay put.
+  test("crosses away from IsoQuant when it is the one that failed", async () => {
     process.env.PI_DEEPSEEK_TIER = "peak";
     stubPricing(async () => pricingResponse(0.2, 0.6, 0.006, 0));
     const { route } = await harness(threeSides, "retry", { failed: ISOQUANT });
@@ -608,12 +603,11 @@ describe("a paused IsoQuant side", () => {
   });
 
   test("does not cross twice when the retry has already failed over", async () => {
-    // The ping-pong guard: an already-crossed retry neither bounces again nor
-    // gets re-promoted back onto the paused side it came from.
+    // The ping-pong guard, now with three sides to bounce between.
     process.env.PI_DEEPSEEK_TIER = "peak";
     stubPricing(async () => pricingResponse(0.2, 0.6, 0.006, 0));
     const { route } = await harness(threeSides, "retry", { failed: ISOQUANT, state: { failedOver: true } });
-    expect((await route()).model.provider).toBe("deepinfra");
+    expect((await route()).model.provider).toBe("isoquant");
   });
 
   test("keeps a continuation on the side that started the turn", async () => {
@@ -623,16 +617,6 @@ describe("a paused IsoQuant side", () => {
     stubPricing(async () => pricingResponse(0.2, 0.6, 0.006, 0));
     const { route } = await harness(threeSides, "continuation", { previous: DEEPSEEK });
     expect((await route()).model.provider).toBe("deepseek");
-  });
-
-  test("does not resume a continuation on the paused side", async () => {
-    // Stickiness must not outrank the pause: a turn that started on IsoQuant
-    // before this session began finishes on a routable side, not on the
-    // checkpoint the pause exists to get off.
-    process.env.PI_DEEPSEEK_TIER = "peak";
-    stubPricing(async () => pricingResponse(0.2, 0.6, 0.006, 0));
-    const { route } = await harness(threeSides, "continuation", { previous: ISOQUANT });
-    expect((await route()).model.provider).toBe("deepinfra");
   });
 });
 
@@ -672,6 +656,14 @@ async function report(handlers: Record<string, (() => unknown)[]>, message: unkn
 describe("router prices the wait", () => {
   beforeEach(() => {
     delete process.env.PI_ROUTER_VALUE_OF_TIME;
+  });
+
+  test("takes IsoQuant over DeepInfra's deep promo at 200K, where price alone took DeepInfra", async () => {
+    process.env.PI_DEEPSEEK_TIER = "off-peak";
+    stubPricing(async () => pricingResponse(0.2, 0.6, 0.006, 0.51));
+    const { routeAsPi, handlers } = await harness(threeSides);
+    reportPrompt(handlers, 200_000);
+    expect((await routeAsPi()).model.provider).toBe("isoquant");
   });
 
   test("keeps DeepSeek over DeepInfra's promo on a machine without IsoQuant", async () => {
@@ -882,7 +874,7 @@ describe("bills a landed DeepSeek turn at the tier its timestamp falls in", () =
       const message = await fireMessageEnd(handlers, {
         role: "assistant",
         provider,
-        model: "deepseek-v4.1-flash-1017-fast",
+        model: "deepseek-v4.1-flash",
         timestamp: PEAK_AT,
         usage: { ...USAGE },
       });

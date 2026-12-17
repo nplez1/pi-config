@@ -240,7 +240,7 @@
     },
     "isoquant": {
       "modelOverrides": {
-        "deepseek-v4.1-flash-1017-fast": {
+        "deepseek-v4.1-flash": {
           "promptCache": {
             "short": 7200
           }

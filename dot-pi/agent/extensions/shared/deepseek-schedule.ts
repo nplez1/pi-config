@@ -136,11 +136,10 @@ export const DEEPINFRA_FLASH: ModelRef = {
 export const DEEPINFRA_LIST: RateSet = { input: 0.2, output: 0.6, cacheRead: 0.006 };
 
 /**
- * The same model a third time, resold by IsoQuant as
- * `deepseek-v4.1-flash-1017-fast` — still the PREVIOUS checkpoint: as of
- * 2026-12-14 its catalog has no 1214 entry, so this side is paused for routing
- * (`PAUSED_SIDES` below) and keeps its definition only to price and attribute
- * sessions that already answered on it.
+ * The same model (DeepSeek-V4.1-Flash-1214) a third time, resold by IsoQuant as
+ * `deepseek-v4.1-flash`. Its 1017 pin (`deepseek-v4.1-flash-1017-fast`) was
+ * replaced when IsoQuant moved to 1214, so this side is routable again after the
+ * pause in `PAUSED_SIDES` below.
  *
  * That provider is registered by a MACHINE-LOCAL extension
  * (`~/.pi/agent/extensions/isoquant-provider.ts`), not from this repo — the
@@ -151,14 +150,15 @@ export const DEEPINFRA_LIST: RateSet = { input: 0.2, output: 0.6, cacheRead: 0.0
  */
 export const ISOQUANT_FLASH: ModelRef = {
   provider: "isoquant",
-  id: "deepseek-v4.1-flash-1017-fast",
+  id: "deepseek-v4.1-flash",
 };
 
 /**
  * IsoQuant's card for it, USD per 1M tokens — flat, 24/7, with no cache-write
- * charge. Verified 2026-11-16 against https://api.isoquant.ai/v1/models
- * (public, no key needed), which publishes nano-USD per token: input 35,
- * cached input 5, output 370.
+ * charge. Verified 2026-12-17 against https://api.isoquant.ai/v1/models
+ * (public, no key needed), which publishes nano-USD per token: input 60,
+ * cached input 5, output 390. (Input and output rose from the 1017 card's
+ * 35 / 370 when the 1214 checkpoint arrived; cache reads are unchanged.)
  *
  * Unlike DeepInfra this needs no refetch: there is no promo and no peak tier to
  * discover, so a static card IS the published rate. The catch is ownership —
@@ -167,7 +167,7 @@ export const ISOQUANT_FLASH: ModelRef = {
  * read that file, so a price change belongs in both or the footer and the
  * routing decision disagree.
  */
-export const ISOQUANT_RATES: RateSet = { input: 0.035, output: 0.37, cacheRead: 0.005 };
+export const ISOQUANT_RATES: RateSet = { input: 0.06, output: 0.39, cacheRead: 0.005 };
 
 /** DeepInfra's discount is a fraction off list: 0.51 -> pay 49%. */
 export function effectiveCost(list: RateSet, discount: number): RateSet {
@@ -352,7 +352,7 @@ export function priceAtMissShare(rates: RateSet, missShare: number): number {
  *
  *   DeepSeek off-peak   $5.21     DeepInfra list  (aggregate)  $8.37
  *   DeepSeek peak      $10.41    DeepInfra @51%  (aggregate)  $4.10
- *   IsoQuant           $6.13
+ *   IsoQuant           $6.28
  *
  * A summary, not a substitute for `priceSide`: it holds DeepSeek's miss share at
  * 0.36% when a 524K prompt's is 0.06% and a 30K prompt's is 3.3%.
@@ -443,8 +443,8 @@ export function latencyBandAt(promptTokens?: number): LatencyBand {
  *
  * The price gaps between these three cards are fractions of a cent per million
  * tokens, while the speed gap is seconds per million: at 131K-262K, choosing
- * IsoQuant over DeepInfra's 51% promo costs $0.0018 per 1M tokens and saves
- * 13.8 s. The break-even is ~$0.48/hour, so any rate above that hands the
+ * IsoQuant over DeepInfra's 51% promo costs $0.0019 per 1M tokens and saves
+ * 13.8 s. The break-even is ~$0.51/hour, so any rate above that hands the
  * measured faster side the request, and price still decides between sides of
  * similar speed. $5/hour is deliberately modest next to what a person's hour
  * costs; it is a knob, not a measurement.
@@ -544,12 +544,12 @@ export const SIDES: readonly Side[] = ["deepseek", "deepinfra", "isoquant"];
  * it out of the ranking and `orderFrom` will not re-promote it as sticky, so no
  * new request is sent there.
  *
- * "isoquant" is paused because it serves DeepSeek-V4.1-Flash-1017 and has no
- * 1214 entry, while both other sides serve 1214. Drop the entry to reintroduce
- * it — and bump `ISOQUANT_FLASH.id` at the same time, or the pause quietly comes
- * back as a checkpoint downgrade.
+ * Empty today: IsoQuant came back on DeepSeek-V4.1-Flash-1214 with
+ * `ISOQUANT_FLASH.id` bumped to `deepseek-v4.1-flash` on 2026-12-17. Pause a
+ * side again by listing it here (and keep its `ModelRef` and rate card, so
+ * landed turns on old sessions still price correctly).
  */
-export const PAUSED_SIDES: readonly Side[] = ["isoquant"];
+export const PAUSED_SIDES: readonly Side[] = [];
 
 /** Display name of each side, for the footer label. */
 export const PROVIDER_LABEL: Record<string, string> = {

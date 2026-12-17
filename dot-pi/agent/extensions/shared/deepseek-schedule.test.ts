@@ -179,10 +179,10 @@ describe("blendedPrice", () => {
     near(blendedPrice(DEEPINFRA_LIST) * 1e3, 8.37);
   });
 
-  test("prices IsoQuant at ~$6.13 on the aggregate mix", () => {
+  test("prices IsoQuant at ~$6.28 on the aggregate mix", () => {
     // Not the router's number (it prices the band, not the aggregate), just the
     // figure the README quotes for a card that has no cache argument.
-    near(blendedPrice(ISOQUANT_RATES) * 1e3, 6.13);
+    near(blendedPrice(ISOQUANT_RATES) * 1e3, 6.28);
   });
 });
 
@@ -294,7 +294,7 @@ describe("IsoQuant", () => {
     for (const prompt of [SHORT, MID, HUGE]) {
       expect(beats("isoquant", ISOQUANT_RATES, "deepinfra", DEEPINFRA_LIST, prompt)).toBe(true);
     }
-    // By 30-50%, at the working prompt size.
+    // By 29-41% across the bands, at the working prompt size.
     const ratio = priceSide("isoquant", ISOQUANT_RATES, MID) / priceSide("deepinfra", DEEPINFRA_LIST, MID);
     expect(ratio).toBeGreaterThan(0.6);
     expect(ratio).toBeLessThan(0.75);
@@ -308,9 +308,10 @@ describe("IsoQuant", () => {
   });
 
   test("wins off-peak on a short prompt and loses it from 131K up", () => {
-    // Its input rate is a fifth of DeepSeek's, which covers its extra short-prompt
-    // misses; from 131K up DeepSeek's cheaper cache read and its own better cache
-    // together win. This is the crossover the bands exist to express.
+    // Its input rate is 0.4x DeepSeek's off-peak card (2.5x cheaper), which
+    // covers its extra short-prompt misses; from 131K up DeepSeek's cheaper
+    // cache read and its own better cache together win. This is the crossover
+    // the bands exist to express.
     expect(beats("isoquant", ISOQUANT_RATES, "deepseek", deepseekCost("off-peak"), SHORT)).toBe(true);
     for (const prompt of [MID, HUGE]) {
       expect(beats("isoquant", ISOQUANT_RATES, "deepseek", deepseekCost("off-peak"), prompt)).toBe(false);
@@ -319,7 +320,7 @@ describe("IsoQuant", () => {
 
   test("loses to a live DeepInfra promo at every size", () => {
     // The honest answer while the promo is deep: 51% off list undercuts even a
-    // card this cheap, which is why the router does not choose IsoQuant today.
+    // card this cheap, which is why price alone hands that tier to DeepInfra.
     const promo = effectiveCost(DEEPINFRA_LIST, 0.51);
     for (const prompt of [SHORT, MID, HUGE]) {
       expect(beats("isoquant", ISOQUANT_RATES, "deepinfra", promo, prompt)).toBe(false);
@@ -422,11 +423,11 @@ describe("scoreSide", () => {
     expect(scoreSide("isoquant", ISOQUANT_RATES, MID, 5)).toBeCloseTo(priceSide("isoquant", ISOQUANT_RATES, MID) + waitUsd, 12);
   });
 
-  test("pins the module comment: 13.8 s saved and a ~$0.48/hour break-even at 131K-262K", () => {
+  test("pins the module comment: 13.8 s saved and a ~$0.51/hour break-even at 131K-262K", () => {
     const saved = waitSecondsPerMillion("deepinfra", MID) - waitSecondsPerMillion("isoquant", MID);
     near(saved, 13.8);
     const extra = priceSide("isoquant", ISOQUANT_RATES, MID) - priceSide("deepinfra", promo, MID);
-    near((extra / saved) * 3600, 0.48, 0.05);
+    near((extra / saved) * 3600, 0.51, 0.05);
   });
 });
 

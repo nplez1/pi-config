@@ -687,14 +687,14 @@ as pi does today, which some providers reject.
 ## DeepSeek V4.1 Flash provider routing
 
 DeepSeek bills two tiers by wall clock (peak = 2x off-peak: 01:00-04:00 and
-06:00-10:00 UTC, Mon-Fri). The same checkpoint (DeepSeek-V4.1-Flash-1017) is
+06:00-10:00 UTC, Mon-Fri). The same checkpoint (DeepSeek-V4.1-Flash-1214) is
 resold flat by two other providers, so `extensions/deepseek.ts`
 registers a virtual model, **`deepseek/deepseek-flash-auto`**, that sends each
 request to whichever of the three is cheaper at that moment:
 
 | | DeepSeek direct | DeepInfra | IsoQuant |
 | --- | --- | --- | --- |
-| card (in / out / cache-read, per 1M) | $0.15 / $0.60 / $0.003 off-peak, 2x at peak | $0.20 / $0.60 / $0.006 list, times `1 - discount` | $0.035 / $0.37 / $0.005 flat, no cache-write charge |
+| card (in / out / cache-read, per 1M) | $0.15 / $0.60 / $0.003 off-peak, 2x at peak | $0.20 / $0.60 / $0.006 list, times `1 - discount` | $0.06 / $0.39 / $0.005 flat, no cache-write charge |
 | promo | — | 51% off, 2026-11-16 | none |
 | cache | on disk, improves as the context grows | memory-resident, degrades | tracks DeepSeek's |
 
@@ -716,7 +716,7 @@ cache read**, and the measured split of a turn's tokens is:
 
 Cache reads are therefore both the heaviest axis and the one the cards differ
 most on — DeepInfra's list price is 2x DeepSeek's off-peak there (1.33x on input,
-the same on output) and IsoQuant's 1.67x (a fifth on input, 0.62x on output) — so
+the same on output) and IsoQuant's 1.67x (0.4x on input, 0.65x on output) — so
 the decision is essentially a cache-read comparison. `TOKEN_MIX` in the shared
 module holds that measurement, from DeepSeek traffic only: measuring the mix on
 each side instead would put its cache penalty in the weighting *and* in the
@@ -747,15 +747,15 @@ tokens:
 
 | prompt size | DeepSeek off-peak | DeepInfra @51% | IsoQuant |
 | --- | --- | --- | --- |
-| 30K | $9.49 | $6.93 | $7.23 |
-| 200K | $5.06 | $4.26 | $6.09 |
-| 600K | $4.76 | $4.87 | $6.04 |
+| 30K | $9.49 | $6.93 | $8.30 |
+| 200K | $5.06 | $4.26 | $6.20 |
+| 600K | $4.76 | $4.87 | $6.11 |
 
 IsoQuant is the cheapest side at **peak** whenever DeepInfra's promo lapses —
-0.60x DeepSeek's peak card at 200K — and it beats DeepSeek off-peak on a fresh,
-short prompt, where its input rate is a fifth. From ~65K up off-peak it is third,
-and while a deep promo is live it is third everywhere: 27% off DeepInfra's list
-undercuts it at 524K, 49% at a short prompt.
+0.61x DeepSeek's peak card at 200K — and it beats DeepSeek off-peak on a fresh,
+short prompt, where its input rate is 0.4x DeepSeek's. From ~65K up off-peak
+DeepSeek's own card wins; a deep DeepInfra promo can undercut IsoQuant too:
+27% off DeepInfra's list is enough at 524K and 41% at a short prompt.
 
 The old rule required DeepInfra to beat DeepSeek on *all three* axes. That test
 is never wrong, just far too conservative: it demands a 50% discount where the
