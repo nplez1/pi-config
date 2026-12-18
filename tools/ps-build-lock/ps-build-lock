@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""ps-build-lock — let only one Photoshop build run per machine.
+
+Several pi sessions in several worktrees all reach for the same Photoshop build
+tree: they share the habitat/polyget cache under
+`$HOME/.local/share/photoshop_eco`, the machine's CPU/RAM, and the codesign
+toolchain. At most one `setup`/`build`/`test`/`all`/`clean` should run at a
+time.
+
+This helper is the mutex. It takes an exclusive POSIX `flock(2)` on a
+machine-wide lock file, writes the holder's identity into that file so waiting
+sessions can say who is building, then execs the requested command with the
+lock fd still open so the kernel keeps the lock until the command itself exits.
+That means:
+
+  * no stale lock files: the kernel drops the lock when the last process holding
+    the open file description dies, even on SIGKILL or a machine reboot;
+  * the file is never unlinked — unlinking an flock lockfile races with waiters
+    that have already opened the old inode;
+  * no daemon, no registry entry, no network.
+
+Used by `dot-pi/agent/extensions/ps-build-lock.ts`, which wraps every pi `bash`
+tool call that invokes the ps-build skill's `ps_build.py` (or `ps.sh` directly)
+with:
+
+    ps-build-lock --label 'ps_build.py build' --shell '<the original command>'
+
+and can also be run by hand to inspect the queue:
+
+    ps-build-lock --status
+
+Environment:
+  PS_BUILD_LOCK_FILE            override the lock path (tests, odd setups)
+  PS_BUILD_LOCK_WAIT_MINUTES    give up after N minutes waiting (default 0 = wait)
+  PS_BUILD_LOCK_HELD=1          caller already holds the lock; just exec, do not
+
+Exit status: the wrapped command's status, or 75 (EX_TEMPFAIL) if `--no-wait`
+or a wait timeout found the lock still held.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import socket
+import sys
+import time
+from pathlib import Path
+
+EXIT_LOCKED = 75  # EX_TEMPFAIL; distinct from a build's own failure
+HELD_ENV = "PS_BUILD_LOCK_HELD"
+
+
+def lock_file() -> Path:
+    override = os.environ.get("PS_BUILD_LOCK_FILE")
+    if override:
+        return Path(override).expanduser()
+    state = os.environ.get("XDG_STATE_HOME")
+    base = Path(state).expanduser() if state else Path.home() / ".local" / "state"
+    return base / "ps-build" / "build.lock"
+
+
+def find_worktree(cwd: str) -> str | None:
+    """Nearest ancestor carrying a `.git` entry — the worktree root, or None."""
+    try:
+        start = Path(cwd).resolve()
+    except OSError:
+        return None
+    for parent in (start, *start.parents):
+        if (parent / ".git").exists():
+            return str(parent)
+    return None
+
+
+def format_duration(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    if seconds < 60:
+        return f"{seconds}s"
+    minutes, seconds = divmod(seconds, 60)
+    if minutes < 60:
+        return f"{minutes}m" if seconds == 0 else f"{minutes}m{seconds:02d}s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h{minutes:02d}m"
+
+
+def read_holder(fd: int) -> dict | None:
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+        raw = os.read(fd, 65536).decode("utf-8", "replace").strip()
+    except OSError:
+        return None
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return {"label": raw.splitlines()[0][:200]}
+    return data if isinstance(data, dict) else None
+
+
+def describe_holder(holder: dict | None) -> str:
+    if not holder:
+        return "another process (holder metadata unavailable)"
+    where = ""
+    worktree = holder.get("worktree")
+    if isinstance(worktree, str) and worktree:
+        where = Path(worktree).name
+    elif isinstance(holder.get("cwd"), str):
+        where = Path(holder["cwd"]).name
+    label = str(holder.get("label") or "build")
+    bits = [f"{where} ({label})" if where else label]
+    if holder.get("pid"):
+        bits.append(f"pid {holder['pid']}")
+    started = holder.get("started_epoch")
+    if isinstance(started, (int, float)):
+        bits.append(f"running {format_duration(time.time() - started)}")
+    session = holder.get("session")
+    if isinstance(session, str) and session:
+        bits.append(f"session {session}")
+    return ", ".join(bits)
+
+
+def infer_label(command: str | None, argv: list[str]) -> str:
+    text = command if command is not None else " ".join(argv)
+    for script in ("ps_build.py", "ps.sh"):
+        index = text.find(script)
+        if index < 0:
+            continue
+        tail = text[index + len(script):].lstrip()
+        action = tail.split(None, 1)[0] if tail else ""
+        if action[:1].isalpha():
+            return f"{script} {action}"
+        return script
+    return "build"
+
+
+def acquire_metadata(label: str, command: str | None, argv: list[str]) -> dict:
+    cwd = os.getcwd()
+    started = time.time()
+    return {
+        "pid": os.getpid(),
+        "parent_pid": os.getppid(),
+        "host": socket.gethostname(),
+        "cwd": cwd,
+        "worktree": find_worktree(cwd),
+        "label": label,
+        "command": (command if command is not None else " ".join(argv))[:4000],
+        "argv": argv[:64],
+        "session": os.environ.get("PI_SESSION_ID"),
+        "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(started)),
+        "started_epoch": started,
+    }
+
+
+def write_metadata(fd: int, metadata: dict) -> None:
+    payload = (json.dumps(metadata, sort_keys=True) + "\n").encode("utf-8")
+    os.lseek(fd, 0, os.SEEK_SET)
+    os.ftruncate(fd, 0)
+    os.write(fd, payload)
+    os.fsync(fd)
+
+
+def try_lock(fd: int) -> bool:
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False
+
+
+def print_usage() -> None:
+    print(
+        "usage: ps-build-lock [options] -- <command> [args...]\n"
+        "       ps-build-lock [options] --shell <command-string>\n"
+        "       ps-build-lock --status\n"
+        "\n"
+        "options:\n"
+        "  --shell CMD          run CMD with bash -c while holding the lock\n"
+        "  --label TEXT         what to show waiters as (default: inferred)\n"
+        "  --no-wait            exit 75 immediately if the lock is held\n"
+        "  --wait-minutes N     stop waiting after N minutes (default 0 = wait)\n"
+        "  --status             print the current holder (or IDLE) and exit\n"
+        "  -h, --help           show this help\n"
+    )
+
+
+def main(argv: list[str]) -> int:
+    command: str | None = None
+    exec_argv: list[str] = []
+    label: str | None = None
+    no_wait = False
+    status = False
+    wait_minutes_env = os.environ.get("PS_BUILD_LOCK_WAIT_MINUTES", "").strip()
+    try:
+        wait_minutes = float(wait_minutes_env) if wait_minutes_env else 0.0
+    except ValueError:
+        wait_minutes = 0.0
+
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--":
+            exec_argv = argv[i + 1:]
+            break
+        if arg in ("-h", "--help"):
+            print_usage()
+            return 0
+        if arg == "--status":
+            status = True
+            i += 1
+            continue
+        if arg == "--no-wait":
+            no_wait = True
+            i += 1
+            continue
+        if arg == "--label":
+            if i + 1 >= len(argv):
+                print("ps-build-lock: --label needs a value", file=sys.stderr)
+                return 2
+            label = argv[i + 1]
+            i += 2
+            continue
+        if arg == "--wait-minutes":
+            if i + 1 >= len(argv):
+                print("ps-build-lock: --wait-minutes needs a value", file=sys.stderr)
+                return 2
+            try:
+                wait_minutes = float(argv[i + 1])
+            except ValueError:
+                print(f"ps-build-lock: bad --wait-minutes value: {argv[i + 1]}", file=sys.stderr)
+                return 2
+            i += 2
+            continue
+        if arg == "--shell":
+            if i + 1 >= len(argv):
+                print("ps-build-lock: --shell needs a command string", file=sys.stderr)
+                return 2
+            command = argv[i + 1]
+            i += 2
+            break
+        # First non-option argument starts a direct command.
+        exec_argv = argv[i:]
+        break
+
+    if status:
+        path = lock_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            if try_lock(fd):
+                print(f"IDLE: no Photoshop build holds {path}")
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            else:
+                print(f"HELD: {describe_holder(read_holder(fd))}  [{path}]")
+        finally:
+            os.close(fd)
+        return 0
+
+    if command is None and not exec_argv:
+        print_usage()
+        return 2
+
+    # A nested invocation that inherited the lock must not try to take it again.
+    if os.environ.get(HELD_ENV) == "1":
+        return exec_command(command, exec_argv)
+
+    path = lock_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+
+    wait_started = time.time()
+    deadline = wait_started + wait_minutes * 60 if wait_minutes > 0 else None
+    announced_pid = None
+
+    while not try_lock(fd):
+        holder = read_holder(fd)
+        holder_key = holder.get("pid") if holder else None
+        if holder_key != announced_pid:
+            print(
+                f"[ps-build-lock] WAITING for the Photoshop build lock: {describe_holder(holder)}. "
+                "This command will start automatically when the lock is free.",
+                flush=True,
+            )
+            announced_pid = holder_key
+        if no_wait:
+            print(
+                f"[ps-build-lock] LOCKED: {describe_holder(holder)}; not waiting (--no-wait).",
+                flush=True,
+            )
+            os.close(fd)
+            return EXIT_LOCKED
+        if deadline is not None and time.time() >= deadline:
+            print(
+                f"[ps-build-lock] TIMEOUT after waiting {format_duration(time.time() - wait_started)}: "
+                f"{describe_holder(read_holder(fd))} still holds the lock.",
+                flush=True,
+            )
+            os.close(fd)
+            return EXIT_LOCKED
+        time.sleep(1.0)
+
+    waited = time.time() - wait_started
+    label = label or infer_label(command, exec_argv)
+    metadata = acquire_metadata(label, command, exec_argv)
+    write_metadata(fd, metadata)
+    if waited >= 1:
+        print(
+            f"[ps-build-lock] ACQUIRED the build lock after {format_duration(waited)} wait "
+            f"({label}).",
+            flush=True,
+        )
+    else:
+        print(f"[ps-build-lock] acquired the build lock ({label}).", flush=True)
+
+    # Keep the open file description (and its flock) alive across exec and
+    # through the command's children. Without this Python marks the fd
+    # close-on-exec and the lock would drop the moment bash starts.
+    os.set_inheritable(fd, True)
+    os.environ[HELD_ENV] = "1"
+    return exec_command(command, exec_argv)
+
+
+def exec_command(command: str | None, argv: list[str]) -> int:
+    if command is not None:
+        bash = "/bin/bash" if os.path.exists("/bin/bash") else "bash"
+        try:
+            os.execv(bash, [bash, "-c", command])
+        except OSError as exc:
+            print(f"ps-build-lock: cannot exec {bash}: {exc}", file=sys.stderr)
+            return 127
+    try:
+        os.execvp(argv[0], argv)
+    except OSError as exc:
+        print(f"ps-build-lock: cannot exec {argv[0]}: {exc}", file=sys.stderr)
+        return 127
+    return 127  # unreachable
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

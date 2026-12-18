@@ -208,6 +208,7 @@ portable_targets() {
     "dot-pi/agent/models.json"             "$HOME/.pi/agent/models.json" \
     "dot-pi/agent/AGENTS.md"               "$HOME/.pi/agent/AGENTS.md" \
     "pi-bolt/pi-auto-project-skills"       "$HOME/.local/bin/pi-auto-project-skills" \
+    "tools/ps-build-lock/ps-build-lock"    "$HOME/.local/bin/ps-build-lock" \
     "tools/pat/pat.mjs"                    "$HOME/.local/bin/pat" \
     "tools/agent-env/capture.mjs"           "$HOME/.local/bin/pi-agent-env" \
     "tools/agent-env/agent-env.sh"          "$HOME/.config/pi-config/agent-env.sh" \

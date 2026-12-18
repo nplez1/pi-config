@@ -311,6 +311,8 @@ tools/pat/                        -> ~/.local/bin/pat   (see tools/pat/README.md
 tools/agent-env/                  the login environment, for shells that have no login
   capture.mjs                     -> ~/.local/bin/pi-agent-env   (see tools/agent-env/README.md)
   agent-env.sh                    -> ~/.config/pi-config/agent-env.sh  (shellCommandPrefix)
+tools/ps-build-lock/              one Photoshop build at a time, machine-wide
+  ps-build-lock                   -> ~/.local/bin/ps-build-lock
 ```
 
 `settings.json` refers to the forks as `plugins/<name>`, which pi resolves
@@ -351,6 +353,63 @@ when the caller was a terminal), and the reason a machine could sit with a cache
 that was two variables long, newer than every profile, and reported `up to date`.
 `pi-agent-env --check` now compares contents against a fresh capture, not just
 timestamps, and prints what is missing.
+
+## One Photoshop build at a time (`ps-build-lock`)
+
+Several pi sessions in several Orca worktrees all reach for the same build
+machine. They share the habitat/polyget cache under
+`$HOME/.local/share/photoshop_eco`, the codesign setup, and CPU/RAM, so two
+Photoshop `setup`/`build`/`test` cycles must not overlap.
+
+A shared skill cannot enforce that. Every worktree carries its own copy of
+`.agents/skills/ps-build/SKILL.md`, and pi's skill discovery keeps the first
+copy it finds — a `ps-build` placed in the parent folder (the `--skill` flag
+`pi-auto-project-skills` injects) or in `~/.agents/skills` is shadowed by the
+in-repo copy. Both were tested against this pi on 2026-12-17 and the worktree
+copy won each time. The skill text is also advisory: it cannot make a
+check-then-build pair atomic.
+
+So the mutex lives in code, and the pi-wide wiring lives here:
+
+- `dot-pi/agent/extensions/ps-build-lock.ts` listens on `tool_call` for the
+  built-in `bash` tool (including calls made through codemode and subagent
+  sessions, which load the same `~/.pi/agent/extensions`). When the command in
+  command position runs `python .../ps_build.py <setup|build|test|all|clean>`,
+  `.../ps_build.py <action>`, `.../ps.sh <action>`, or a nested `bash -c`
+  containing one, it rewrites the command to go through the helper. Read-only
+  commands (`discover`, `--help`, `grep`/`echo` arguments) are left alone, as is
+  an already-wrapped command; without the helper installed the extension is a
+  no-op so a repo checkout ahead of `install.sh` still builds. Windows is a
+  no-op (the helper uses POSIX `flock`).
+- `tools/ps-build-lock/ps-build-lock` is the mutex. It takes an exclusive
+  `flock(2)` on `$XDG_STATE_HOME/ps-build/build.lock` (default
+  `~/.local/state/ps-build/build.lock`), writes a JSON holder record into it
+  (pid, cwd, worktree root, label, command, start time, `PI_SESSION_ID`), prints
+  who it is waiting for, and then execs the original command with the lock fd
+  inherited. The kernel holds the lock until that command exits, so a crash or
+  SIGKILL releases it without stale-lock cleanup, and the file is never
+  unlinked (which would race waiters onto the old inode). A nested invocation
+  inheriting `PS_BUILD_LOCK_HELD=1` skips re-acquisition.
+
+The extension wrapping the whole command means a compound build line such as
+`cd <worktree> && python ... ps_build.py build ... > log 2>&1; tail -n 120 log`
+holds the lock across the whole compound command, and the helper prints its
+lines before the command's own redirects apply. The lock gates only the pi bash
+tool path: a human typing in a terminal, another harness, or a command that
+builds without going through `ps_build.py`/`ps.sh` is not wrapped.
+
+Diagnostics:
+
+```bash
+ps-build-lock --status          # IDLE, or HELD: worktree (action), pid, running 14m
+ps-build-lock --no-wait --shell 'true'   # exit 75 when busy
+ps-build-lock --wait-minutes 30 --shell '<cmd>'
+```
+
+`PS_BUILD_LOCK_FILE` overrides the lock path, `PS_BUILD_LOCK_WAIT_MINUTES` sets
+the default wait timeout (0 = wait as long as it takes). Tests: `node --test
+tests/ps-build-lock.test.mjs` (detection, quoting, extension wiring, and real
+helper serialization/no-wait/timeout/bypass cases).
 
 ## PAT inventory (`pat`)
 

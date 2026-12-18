@@ -276,7 +276,7 @@ posix('capture and uninstall never invoke brew, even with missing commands', t =
   // returns a failure for absent targets, independently of this brew setup.
   for (const relative of [
     '.pi/agent/models.json', '.pi/agent/AGENTS.md', '.local/bin/pi-auto-project-skills',
-    '.local/bin/pat', '.local/bin/pi-agent-env', '.config/pi-config/agent-env.sh',
+    '.local/bin/ps-build-lock', '.local/bin/pat', '.local/bin/pi-agent-env', '.config/pi-config/agent-env.sh',
     '.pi/web-search.json', '.config/rpiv-todo/config.json',
     '.config/pi-smart-compaction/config.json', '.pi/agent/plugins', '.pi/agent/pi-bolt-bundles',
   ]) {
