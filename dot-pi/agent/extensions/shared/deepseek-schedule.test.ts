@@ -22,6 +22,7 @@ import {
   cheapestSideAt,
   cheaperOnMyMix,
   deepseekCost,
+  listedRates,
   effectiveCost,
   missShareAt,
   priceAtMissShare,
@@ -449,5 +450,22 @@ describe("bestSideAt", () => {
 
   test("takes DeepSeek direct past 524K, where it is the fastest side", () => {
     expect(bestSideAt(quotes, HUGE, DEFAULT_VALUE_OF_TIME_USD_PER_HOUR)).toBe("deepseek");
+  });
+});
+
+describe("catalog prices", () => {
+  test("off-peak is half of whatever peak price the catalog lists", () => {
+    const listed = { input: 0.4, output: 2, cacheRead: 0.01 };
+    expect(deepseekCost("peak", listed)).toEqual(listed);
+    near(deepseekCost("off-peak", listed).input, 0.2);
+    near(deepseekCost("off-peak", listed).cacheRead, 0.005);
+  });
+
+  test("a missing or zero price is unknown, never free", () => {
+    expect(listedRates(undefined)).toBeUndefined();
+    expect(listedRates({})).toBeUndefined();
+    expect(listedRates({ cost: { input: 0, output: 0, cacheRead: 0 } })).toBeUndefined();
+    expect(listedRates({ cost: { input: 1, output: 1 } })).toBeUndefined();
+    expect(listedRates({ cost: { input: 1, output: 2, cacheRead: 3, cacheWrite: 0 } })).toEqual({ input: 1, output: 2, cacheRead: 3 });
   });
 });

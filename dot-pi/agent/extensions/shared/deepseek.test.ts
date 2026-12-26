@@ -868,6 +868,19 @@ describe("bills a landed DeepSeek turn at the tier its timestamp falls in", () =
     assertCost(message!.usage.cost, RATES["deepseek-flash"].offPeak);
   });
 
+  test("bills the catalog's price, not the fallback card", async () => {
+    const { handlers } = await harness(healthy);
+    const listed = { input: 0.5, output: 3, cacheRead: 0.02, cacheWrite: 0 };
+    const ctx = { modelRegistry: { find: () => ({ ...DEEPSEEK, cost: listed }) } };
+    let cost: Record<string, number> | undefined;
+    for (const handler of handlers["message_end"] ?? []) {
+      const message = { role: "assistant", provider: "deepseek", model: "deepseek-flash", timestamp: OFF_PEAK_AT, usage: { ...USAGE } };
+      const result = (await (handler as (e: unknown, c: unknown) => unknown)({ message }, ctx)) as any;
+      if (result?.message) cost = result.message.usage.cost;
+    }
+    assertCost(cost!, { input: 0.25, output: 1.5, cacheRead: 0.01 });
+  });
+
   test("leaves the other two providers alone: they bill flat, already correct", async () => {
     const { handlers } = await harness(healthy);
     for (const provider of ["deepinfra", "isoquant"]) {

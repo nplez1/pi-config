@@ -1,192 +1,21 @@
 {
   "providers": {
     "github-copilot": {
-      "models": [
-        {
-          "id": "claude-fable-5.2",
-          "name": "Claude Fable 5.2",
-          "api": "anthropic-messages",
-          "baseUrl": "https://api.githubcopilot.com",
-          "reasoning": true,
-          "input": [
-            "text",
-            "image"
-          ],
-          "cost": {
-            "input": 8,
-            "output": 40,
-            "cacheRead": 0.2,
-            "cacheWrite": 10
-          },
-          "contextWindow": 1000000,
-          "maxTokens": 128000,
-          "headers": {
-            "User-Agent": "GitHubCopilotChat/0.35.0",
-            "Editor-Version": "vscode/1.107.0",
-            "Editor-Plugin-Version": "copilot-chat/0.35.0",
-            "Copilot-Integration-Id": "vscode-chat"
-          },
-          "thinkingLevelMap": {
-            "off": null,
-            "xhigh": "xhigh",
-            "max": "max"
-          },
-          "compat": {
-            "forceAdaptiveThinking": true
-          },
+      "modelOverrides": {
+        "claude-fable-5.2": {
           "promptCache": {
             "short": 270
           }
         },
-        {
-          "id": "gpt-6.2-sol",
-          "name": "GPT-6.2 Sol",
-          "api": "openai-responses",
-          "baseUrl": "https://api.githubcopilot.com",
-          "reasoning": true,
-          "input": [
-            "text",
-            "image"
-          ],
-          "cost": {
-            "input": 2,
-            "output": 10,
-            "cacheRead": 0.1,
-            "cacheWrite": 2.5,
-            "tiers": [
-              {
-                "inputTokensAbove": 272000,
-                "input": 4,
-                "output": 15,
-                "cacheRead": 0.2,
-                "cacheWrite": 5
-              }
-            ]
-          },
-          "contextWindow": 272000,
-          "maxTokens": 128000,
-          "headers": {
-            "User-Agent": "GitHubCopilotChat/0.35.0",
-            "Editor-Version": "vscode/1.107.0",
-            "Editor-Plugin-Version": "copilot-chat/0.35.0",
-            "Copilot-Integration-Id": "vscode-chat"
-          },
-          "thinkingLevelMap": {
-            "off": null,
-            "minimal": null,
-            "low": "low",
-            "medium": "medium",
-            "high": "high",
-            "xhigh": "xhigh",
-            "max": "max"
-          },
-          "compat": {
-            "supportsMidConvoSystemMessages": true,
-            "supportsAdditionalTools": true,
-            "supportsOpenAIGrammarTools": true
-          },
-          "type": "chat"
+        "gpt-6.2-sol": {
+          "contextWindow": 272000
         },
-        {
-          "id": "gpt-6.2-astra",
-          "name": "GPT-6.2 Astra",
-          "api": "openai-responses",
-          "baseUrl": "https://api.githubcopilot.com",
-          "reasoning": true,
-          "input": [
-            "text",
-            "image"
-          ],
-          "cost": {
-            "input": 8,
-            "output": 40,
-            "cacheRead": 0.4,
-            "cacheWrite": 10,
-            "tiers": [
-              {
-                "inputTokensAbove": 272000,
-                "input": 16,
-                "output": 60,
-                "cacheRead": 0.8,
-                "cacheWrite": 20
-              }
-            ]
-          },
-          "contextWindow": 272000,
-          "maxTokens": 128000,
-          "headers": {
-            "User-Agent": "GitHubCopilotChat/0.35.0",
-            "Editor-Version": "vscode/1.107.0",
-            "Editor-Plugin-Version": "copilot-chat/0.35.0",
-            "Copilot-Integration-Id": "vscode-chat"
-          },
-          "thinkingLevelMap": {
-            "off": null,
-            "minimal": null,
-            "low": "low",
-            "medium": "medium",
-            "high": "high",
-            "xhigh": "xhigh",
-            "max": "max"
-          },
-          "compat": {
-            "supportsMidConvoSystemMessages": true,
-            "supportsAdditionalTools": true,
-            "supportsOpenAIGrammarTools": true
-          },
-          "type": "chat"
+        "gpt-6.2-astra": {
+          "contextWindow": 272000
         },
-        {
-          "id": "gpt-6.3-astra",
-          "name": "GPT-6.3 Astra",
-          "api": "openai-responses",
-          "baseUrl": "https://api.githubcopilot.com",
-          "reasoning": true,
-          "input": [
-            "text",
-            "image"
-          ],
-          "cost": {
-            "input": 8,
-            "output": 40,
-            "cacheRead": 0.4,
-            "cacheWrite": 10,
-            "tiers": [
-              {
-                "inputTokensAbove": 272000,
-                "input": 16,
-                "output": 60,
-                "cacheRead": 0.8,
-                "cacheWrite": 20
-              }
-            ]
-          },
-          "contextWindow": 272000,
-          "maxTokens": 128000,
-          "headers": {
-            "User-Agent": "GitHubCopilotChat/0.35.0",
-            "Editor-Version": "vscode/1.107.0",
-            "Editor-Plugin-Version": "copilot-chat/0.35.0",
-            "Copilot-Integration-Id": "vscode-chat"
-          },
-          "thinkingLevelMap": {
-            "off": null,
-            "minimal": null,
-            "low": "low",
-            "medium": "medium",
-            "high": "high",
-            "xhigh": "xhigh",
-            "max": "max"
-          },
-          "compat": {
-            "supportsMidConvoSystemMessages": true,
-            "supportsAdditionalTools": true,
-            "supportsOpenAIGrammarTools": true
-          },
-          "type": "chat"
-        }
-      ],
-      "modelOverrides": {
+        "gpt-6.3-astra": {
+          "contextWindow": 272000
+        },
         "claude-opus-5.5": {
           "promptCache": {
             "short": 270
@@ -197,12 +26,6 @@
     "deepseek": {
       "modelOverrides": {
         "deepseek-flash": {
-          "cost": {
-            "input": 0.15,
-            "output": 0.6,
-            "cacheRead": 0.003,
-            "cacheWrite": 0
-          },
           "promptCache": {
             "short": 86400
           },
@@ -217,12 +40,6 @@
           "name": "Deepseek v4.1 Flash"
         },
         "deepseek-v4-pro": {
-          "cost": {
-            "input": 0.66,
-            "output": 1.98,
-            "cacheRead": 0.022,
-            "cacheWrite": 0
-          },
           "promptCache": {
             "short": 86400
           },
@@ -457,126 +274,6 @@
       ]
     },
     "fireworks": {
-      "models": [
-        {
-          "id": "accounts/fireworks/models/glm-5p3",
-          "name": "GLM 5.3",
-          "reasoning": true,
-          "input": [
-            "text"
-          ],
-          "cost": {
-            "input": 1.4,
-            "output": 4.4,
-            "cacheRead": 0.07,
-            "cacheWrite": 0
-          },
-          "contextWindow": 1000000,
-          "maxTokens": 128000,
-          "api": "anthropic-messages",
-          "baseUrl": "https://api.fireworks.ai/inference",
-          "compat": {
-            "sendSessionAffinityHeaders": true,
-            "supportsEagerToolInputStreaming": false,
-            "supportsCacheControlOnTools": false,
-            "supportsLongCacheRetention": false
-          }
-        },
-        {
-          "id": "accounts/fireworks/models/glm-5p3-flash",
-          "name": "GLM 5.3 Flash",
-          "reasoning": true,
-          "input": [
-            "text"
-          ],
-          "cost": {
-            "input": 0.2,
-            "output": 0.6,
-            "cacheRead": 0.05,
-            "cacheWrite": 0
-          },
-          "contextWindow": 1000000,
-          "maxTokens": 128000,
-          "api": "anthropic-messages",
-          "baseUrl": "https://api.fireworks.ai/inference",
-          "compat": {
-            "sendSessionAffinityHeaders": true,
-            "supportsEagerToolInputStreaming": false,
-            "supportsCacheControlOnTools": false,
-            "supportsLongCacheRetention": false
-          }
-        },
-        {
-          "id": "accounts/fireworks/models/qwen3p8-2p4t-a95b",
-          "name": "Qwen 3.8 2.4T A95B",
-          "reasoning": true,
-          "input": [
-            "text"
-          ],
-          "cost": {
-            "input": 1,
-            "output": 3,
-            "cacheRead": 0.05,
-            "cacheWrite": 0
-          },
-          "contextWindow": 262144,
-          "maxTokens": 131072,
-          "api": "anthropic-messages",
-          "baseUrl": "https://api.fireworks.ai/inference",
-          "compat": {
-            "sendSessionAffinityHeaders": true,
-            "supportsEagerToolInputStreaming": false,
-            "supportsCacheControlOnTools": false,
-            "supportsLongCacheRetention": false
-          }
-        },
-        {
-          "id": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
-          "name": "DeepSeek v4.1 Flash 1214",
-          "reasoning": true,
-          "input": [
-            "text",
-            "image"
-          ],
-          "cost": {
-            "input": 0.3,
-            "output": 1.2,
-            "cacheRead": 0.006,
-            "cacheWrite": 0
-          },
-          "contextWindow": 1048576,
-          "maxTokens": 384000,
-          "api": "anthropic-messages",
-          "baseUrl": "https://api.fireworks.ai/inference",
-          "compat": {
-            "allowEmptySignature": true,
-            "sendSessionAffinityHeaders": true,
-            "supportsEagerToolInputStreaming": false,
-            "supportsCacheControlOnTools": false,
-            "supportsLongCacheRetention": false,
-            "forceAdaptiveThinking": true
-          },
-          "thinkingLevelMap": {
-            "off": "none",
-            "minimal": null,
-            "low": "low",
-            "medium": null,
-            "high": "high",
-            "xhigh": null,
-            "max": "max"
-          },
-          "inputLimits": {
-            "images": {
-              "resize": {
-                "maxWidth": 2000,
-                "maxHeight": 2000,
-                "maxBytes": 4718592,
-                "jpegQuality": 80
-              }
-            }
-          }
-        }
-      ],
       "modelOverrides": {
         "accounts/fireworks/models/deepseek-v4-flash-0731": {
           "name": "DeepSeek v4 Flash"
@@ -595,6 +292,9 @@
         },
         "accounts/fireworks/routers/deepseek-flash-latest": {
           "name": "deepseek-flash-latest"
+        },
+        "accounts/fireworks/models/deepseek-v4p1-flash-1214": {
+          "name": "DeepSeek v4.1 Flash 1214"
         }
       }
     }

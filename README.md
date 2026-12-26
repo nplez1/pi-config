@@ -770,8 +770,8 @@ peak card sends peak to IsoQuant with no code change, and a lapsed promo moves
 peak off DeepInfra entirely. The extension is seeded with DeepInfra's *list*
 price, never with the current promo, and `route()` awaits the live fetch before
 deciding — so a session whose fetch fails routes conservatively on list price
-instead of on an assumed discount. IsoQuant's card is static because it has
-nothing to discover: no promo, no peak tier, one published rate. (`PI_DEEPSEEK_TIER`
+instead of on an assumed discount. IsoQuant's card has no promo and no peak tier,
+but it is read live too, because a flat price still changes. (`PI_DEEPSEEK_TIER`
 still forces a tier for testing, and the footer label shows which side the
 comparison picked — and which of them this machine can actually reach — not what
 a DeepSeek-only machine would end up using.)
@@ -781,13 +781,19 @@ a DeepSeek-only machine would end up using.)
   dollar figure tracks the real billed rate, promos included. `models.json`
   deliberately has no `deepinfra` entry: an override there would freeze the
   price at whatever was true when the file was written.
-- IsoQuant publishes its card at `/v1/models` (nano-USD per token) and has
-  nothing to fetch for: no promo, no peak tier. So its card is a constant,
-  `ISOQUANT_RATES`, verified against that endpoint. It is deliberately *not*
-  re-registered here — that provider's model list and cost belong to the
-  machine-local extension that owns it, and a `{}` registration from the router
-  would replace them. The one maintenance rule: a price change belongs in both
-  files, or the router compares a card pi no longer bills.
+- IsoQuant publishes its card at `/v1/models` (nano-USD per token). The
+  machine-local extension that owns that provider fetches it each session and
+  registers it; the router ranks on the registered price, so the two cannot
+  disagree. `ISOQUANT_RATES` is only the offline fallback. The provider is
+  deliberately *not* re-registered here: a `{}` registration from the router
+  would replace its models.
+- DeepSeek's price comes from pi's catalog, which lists the **peak** card;
+  off-peak is derived as half of it (`OFF_PEAK_FACTOR`).
+- **`models.json` carries no price for a model whose catalog publishes one.** An
+  override freezes the price at whatever was true when it was written, and a
+  DeepSeek off-peak figure there would be halved a second time. A full `models`
+  entry without `cost` is not the way to drop one either: pi prices it at $0, so
+  use `modelOverrides`.
 - `TOKEN_MIX` and `CACHE_BANDS` are measurements, not guesses. Re-derive them
   with `node dot-pi/agent/extensions/shared/measure-token-mix.mjs` (and
   `--penalty`, which now reports all three sides), passing `--provider deepinfra`
@@ -890,14 +896,13 @@ cache lifetime: that is a global fact about the provider, so it lives in
 `models.json` (`isoquant.modelOverrides.*.promptCache`) where every machine's
 `cache-keepalive` and `pi-smart-compaction` read it.
 
-**What a landed turn costs.** pi's catalog stores one static rate per field, so
+**What a landed turn costs.** pi's catalog stores one rate per field, so
 it cannot model a tier that doubles by wall clock. The same extension therefore
 rewrites `usage.cost` at `message_end`, choosing peak or off-peak from the
 message's own timestamp — and session totals are summed from stored message
 costs, so this is what makes the footer, `/session` and RPC totals accurate.
-`models.json` carries DeepSeek's *off-peak* card for the two readers that run
-before a message lands: the in-flight streaming estimate and the `/model`
-picker. DeepInfra and IsoQuant turns are left untouched — they bill flat, so
+The two readers that run before a message lands, the in-flight streaming estimate
+and the `/model` picker, show the catalog's *peak* price. DeepInfra and IsoQuant turns are left untouched — they bill flat, so
 their provider registrations already price them.
 
 Known gap: DeepSeek's docs also make Chinese public holidays off-peak all day;

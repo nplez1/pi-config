@@ -79,8 +79,8 @@
 //    true past 524K tokens where DeepInfra's cache penalty outweighs it.
 //    DeepInfra publishes its rates publicly at
 //    /v1/openai/models, so the extension refetches them each session instead of
-//    trusting a hardcoded number. IsoQuant needs no fetch: its card is flat and
-//    published (see `ISOQUANT_RATES`), so a static reading is the real rate.
+//    trusting a hardcoded number. IsoQuant's extension does the same for its
+//    own card, and DeepSeek's comes from pi's catalog (see `readCards`).
 //
 //  - Latency. Price alone sent most traffic to DeepInfra, which answers in about
 //    twice IsoQuant's time for a saving of fractions of a cent per million
@@ -184,10 +184,11 @@ import {
   currentTier,
   deepseekCost,
   effectiveCost,
-  isPeak,
+  listedRates,
   refFor,
   scoreSide,
   sideOf,
+  tierAt,
   type ModelRef,
   type Quote,
   type RateSet,
@@ -866,12 +867,32 @@ export default function (pi: ExtensionAPI) {
    */
   const degraded = new Map<Side, number>();
 
+  /**
+   * The prices pi itself holds for DeepSeek and IsoQuant, so the router ranks on
+   * what pi bills. Re-read whenever a registry is at hand, because IsoQuant's
+   * extension re-registers once its live fetch lands. A registry that cannot
+   * answer leaves the last reading, or the fallback card, in place.
+   */
+  const cards = new Map<Side, RateSet>();
+
+  function readCards(registry: RouteContext["modelRegistry"] | undefined): void {
+    for (const side of ["deepseek", "isoquant"] as const) {
+      const ref = refFor(side);
+      try {
+        const listed = listedRates(registry?.find?.(ref.provider, ref.id));
+        if (listed) cards.set(side, listed);
+      } catch {
+        // A stale context; keep what we have.
+      }
+    }
+  }
+
   /** Every side's current card, as pairs of side and rate for the ranking. */
   function quotesAt(tier: Tier): Quote[] {
     const quoted: Quote[] = [
-      { side: "deepseek", rates: deepseekCost(tier) },
+      { side: "deepseek", rates: deepseekCost(tier, cards.get("deepseek")) },
       { side: "deepinfra", rates: deepInfraCost },
-      { side: "isoquant", rates: ISOQUANT_RATES },
+      { side: "isoquant", rates: cards.get("isoquant") ?? ISOQUANT_RATES },
     ];
     // A paused side keeps its quote here — this stays the one place a side's card
     // is declared — and is dropped from the ranking instead.
@@ -1014,6 +1035,7 @@ export default function (pi: ExtensionAPI) {
   /** The footer label for `model` right now, or undefined to clear it. */
   function labelFor(model: CatalogModel | undefined, ctx?: LabelContext): string | undefined {
     if (!model || model.provider !== "deepseek") return undefined;
+    readCards(ctx?.modelRegistry);
     const tier = currentTier();
     if (model.id === ROUTER.id) {
       return `${tier} → ${PROVIDER_LABEL[reachableSide(ctx, rankedSides(tier)).provider]}`;
@@ -1100,15 +1122,15 @@ export default function (pi: ExtensionAPI) {
 
   /**
    * DeepSeek bills two rate tiers by time of day (peak = 2x off-peak), and pi's
-   * built-in model catalog stores ONE static rate per field, so pi cannot model
+   * model catalog stores ONE rate per field (the peak one), so pi cannot model
    * this itself. This rewrites usage.cost per message at message_end, using the
    * message's own timestamp to pick peak vs off-peak rates. Session totals are
    * summed from stored message costs, so correcting here is what makes the
    * footer, /session and RPC totals accurate.
    *
-   * The static off-peak cost in models.json keeps the in-flight streaming
-   * estimate (before message_end fires) and the /model picker display on
-   * realistic numbers; this is the figure that survives into the session.
+   * The rates are the catalog's own; only the tier is applied here. Until
+   * message_end fires, the in-flight estimate and the /model picker show the
+   * catalog's peak price; this is the figure that survives into the session.
    *
    * DeepInfra and IsoQuant requests are deliberately untouched: those providers
    * bill a flat rate (DeepInfra with a live discount), so their cost comes from
@@ -1118,15 +1140,20 @@ export default function (pi: ExtensionAPI) {
    * `updateLabel` above, which owns that decision; this handler is only the cost
    * corrector.
    */
-  pi.on("message_end", (event) => {
+  pi.on("message_end", (event, ctx) => {
     const msg = event.message;
     if (msg.role !== "assistant") return;
     if (msg.provider !== "deepseek") return;
-    const rates = RATES[msg.model];
-    if (!rates || !msg.usage) return;
+    let listed: RateSet | undefined;
+    try {
+      listed = listedRates(ctx?.modelRegistry?.find("deepseek", msg.model));
+    } catch {
+      // A stale context; the fallback card prices the turn.
+    }
+    listed ??= RATES[msg.model]?.peak;
+    if (!listed || !msg.usage) return;
 
-    const peak = isPeak(msg.timestamp);
-    const basis = peak ? rates.peak : rates.offPeak;
+    const basis = deepseekCost(tierAt(msg.timestamp), listed);
     const { input, output, cacheRead, cacheWrite } = msg.usage;
 
     const cost = {
@@ -1273,6 +1300,7 @@ export default function (pi: ExtensionAPI) {
     pricing = undefined;
     promptTokens = undefined;
     known.clear();
+    cards.clear();
     degraded.clear();
     // Back to list price, so a later session whose fetch fails does not inherit
     // this one's discount.
@@ -1617,6 +1645,7 @@ export default function (pi: ExtensionAPI) {
     request: RouteRequest,
     ctx: RouteContext,
   ): Promise<{ model: CatalogModel; thinkingLevel: string; state?: RouterState }> {
+    readCards(ctx.modelRegistry);
     // Tool follow-ups and steering mid-turn: stay where the turn started, so
     // the prompt cache survives. Crossing a peak boundary, or re-ranking on a
     // price change, mid-turn would cost more than the per-token difference it
@@ -1662,6 +1691,7 @@ export default function (pi: ExtensionAPI) {
     // Continuations and retries above deliberately skip it — they must not
     // spend latency mid-turn.
     await refreshPricing();
+    readCards(ctx.modelRegistry);
     const target = await resolveBest(ctx, rankedSides(currentTier()));
     return {
       model: target,

@@ -39,7 +39,13 @@ const FLASH_RATES: { offPeak: RateSet; peak: RateSet } = {
   peak: { input: 0.3, output: 1.2, cacheRead: 0.006 },
 };
 
-/** Per-model rate card, keyed by DeepSeek's bare model id (USD per 1M tokens). */
+/**
+ * Per-model rate card, keyed by DeepSeek's bare model id (USD per 1M tokens).
+ *
+ * The FALLBACK, for an id pi's catalog does not price (the retired ones) or a
+ * registry that cannot be read. The catalog's own price is used otherwise; see
+ * `deepseekCost`.
+ */
 export const RATES: Record<string, { offPeak: RateSet; peak: RateSet }> = {
   // DeepSeek V4.1 Flash, current id. The id is checkpoint-agnostic: DeepSeek
   // rotates the checkpoint under it, and has rotated 1017 -> 1214 (2026-12-14,
@@ -160,12 +166,9 @@ export const ISOQUANT_FLASH: ModelRef = {
  * cached input 5, output 390. (Input and output rose from the 1017 card's
  * 35 / 370 when the 1214 checkpoint arrived; cache reads are unchanged.)
  *
- * Unlike DeepInfra this needs no refetch: there is no promo and no peak tier to
- * discover, so a static card IS the published rate. The catch is ownership —
- * the `cost` block in the isoquant-provider extension is what pi bills and what
- * /session sums, while this card is what the router compares. Nothing here can
- * read that file, so a price change belongs in both or the footer and the
- * routing decision disagree.
+ * The FALLBACK only. The isoquant-provider extension fetches the published card
+ * and registers it, and the router ranks on that registered price, so what pi
+ * bills and what the router compares are the same figure.
  */
 export const ISOQUANT_RATES: RateSet = { input: 0.06, output: 0.39, cacheRead: 0.005 };
 
@@ -179,9 +182,29 @@ export function effectiveCost(list: RateSet, discount: number): RateSet {
   };
 }
 
-/** DeepSeek's rate card for `tier`. */
-export function deepseekCost(tier: Tier): RateSet {
-  return RATES[DEEPSEEK_FLASH.id][tier === "peak" ? "peak" : "offPeak"];
+/** Off-peak as a fraction of peak. No catalog field carries the tier. */
+export const OFF_PEAK_FACTOR = 0.5;
+
+/**
+ * The price pi's catalog lists for `model`, or undefined when it lists none. A
+ * zero or missing field is "not priced", never "free": reading it as free would
+ * make that side win every ranking.
+ */
+export function listedRates(model: unknown): RateSet | undefined {
+  const cost = (model as { cost?: Partial<RateSet> } | undefined)?.cost;
+  if (!cost) return undefined;
+  const { input, output, cacheRead } = cost;
+  const priced = (rate: unknown): rate is number => typeof rate === "number" && Number.isFinite(rate) && rate > 0;
+  return priced(input) && priced(output) && priced(cacheRead) ? { input, output, cacheRead } : undefined;
+}
+
+/**
+ * DeepSeek's rate card for `tier`, from its `listed` price. The catalog lists the
+ * PEAK card, so off-peak is derived from it. That makes a `cost` override in
+ * models.json wrong as well as redundant: an off-peak figure there is halved again.
+ */
+export function deepseekCost(tier: Tier, listed: RateSet = RATES[DEEPSEEK_FLASH.id].peak): RateSet {
+  return tier === "peak" ? listed : effectiveCost(listed, 1 - OFF_PEAK_FACTOR);
 }
 
 /**
