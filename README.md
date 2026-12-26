@@ -18,6 +18,7 @@ uses GitHub Copilot Enterprise), and pi writes the chosen model back into
 | Machine-owned (seeded once, kept local) | Key | Why |
 | --- | --- | --- |
 | `~/.pi/agent/settings.json` | `defaultProvider`, `defaultModel`, `enabledModels` | which providers/models this machine actually has |
+| `~/.pi/agent/settings.json` (via `settings.local.json`) | `compaction` | the right threshold depends on the context windows of this machine's models; prefer `thresholdPercent`, because setting `reserveTokens` switches off Pi-Bolt's 90 % default and compacts *later* on a 1M window |
 | `~/.pi/agent/subagents.json` | `agentOverrides.*.model`, `agentOverrides.*.thinking` | the model each subagent type runs on is an account fact, not a shared one |
 | `~/.config/pi-config/model-roles.json` | every ID | the provider IDs each role (`exploration`, `heavy`, `workhorse`, the review tiers) resolves to |
 

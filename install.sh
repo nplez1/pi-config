@@ -261,7 +261,7 @@ const jobs = [
   {
     live: path.join(home, ".pi/agent/settings.json"),
     seed: path.join(repo, "dot-pi/agent/settings.json"),
-    strip: ["defaultProvider", "defaultModel", "enabledModels", "lastChangelogVersion"],
+    strip: ["defaultProvider", "defaultModel", "enabledModels", "lastChangelogVersion", "compaction"],
     ownPackages: true,
   },
   {
@@ -456,7 +456,7 @@ if (!fs.existsSync(livePath) || !fs.existsSync(seedPath)) {
 const live = JSON.parse(fs.readFileSync(livePath, "utf8"));
 const seed = JSON.parse(fs.readFileSync(seedPath, "utf8"));
 // What capture strips: this machine's account choices, never synced in.
-const machineOwned = new Set(["defaultProvider", "defaultModel", "enabledModels", "lastChangelogVersion"]);
+const machineOwned = new Set(["defaultProvider", "defaultModel", "enabledModels", "lastChangelogVersion", "compaction"]);
 const changes = [];
 const sourceOf = (entry) => typeof entry === "string" ? entry : entry?.source;
 const pkgName = (entry) => (sourceOf(entry) ?? "").replace(/^-/, "").replace(/@[^/@]+$/, "");

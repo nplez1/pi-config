@@ -299,6 +299,7 @@ test('capture publishes shared keys and strips the account-owned ones', { skip }
   const live = JSON.parse(fs.readFileSync(settings, 'utf8'));
   fs.writeFileSync(settings, JSON.stringify({
     ...live, defaultProvider: 'deepseek', defaultModel: 'deepseek-flash', enabledModels: ['deepseek/*'],
+    compaction: { thresholdPercent: 40 },
   }, null, 2));
   const subagents = path.join(f.home, '.pi/agent/subagents.json');
   fs.writeFileSync(subagents, JSON.stringify({ agentOverrides: { explore: { model: 'a/b', thinking: 'low' } } }, null, 2));
@@ -307,7 +308,7 @@ test('capture publishes shared keys and strips the account-owned ones', { skip }
 
   const seed = JSON.parse(fs.readFileSync(path.join(f.repo, 'dot-pi/agent/settings.json'), 'utf8'));
   assert.equal(seed.theme, 'dark', 'a shared key must travel back');
-  for (const key of ['defaultProvider', 'defaultModel', 'enabledModels', 'lastChangelogVersion']) {
+  for (const key of ['defaultProvider', 'defaultModel', 'enabledModels', 'lastChangelogVersion', 'compaction']) {
     assert.equal(key in seed, false, `${key} is machine-owned and must not be published`);
   }
   const subSeed = JSON.parse(fs.readFileSync(path.join(f.repo, 'dot-pi/agent/subagents.json'), 'utf8'));

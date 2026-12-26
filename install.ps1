@@ -310,7 +310,7 @@ const home = os.homedir();
 const jobs = [
   { live: path.join(home, ".pi/agent/settings.json"),
     seed: path.join(repo, "dot-pi/agent/settings.json"),
-    strip: ["defaultProvider","defaultModel","enabledModels","lastChangelogVersion"],
+    strip: ["defaultProvider","defaultModel","enabledModels","lastChangelogVersion","compaction"],
     ownPackages: true },
   { live: path.join(home, ".pi/agent/subagents.json"),
     seed: path.join(repo, "dot-pi/agent/subagents.json"),
