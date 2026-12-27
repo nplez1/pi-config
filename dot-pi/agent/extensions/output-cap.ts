@@ -202,6 +202,12 @@ export function writeSpill(text: string): string {
 
 export default function (pi: ExtensionAPI) {
   pi.on("tool_result", (event) => {
+    // A call made from inside a codemode script goes back to the script, not to the model. Editing
+    // its content would also replace the `{ output, exit_code }` object the script was promised
+    // with a cut-off string. What the script prints is still bounded by its own output limit.
+    if (event.parentToolCallId !== undefined) {
+      return undefined;
+    }
     if (!CAPPED_TOOLS.has(event.toolName)) {
       return undefined;
     }

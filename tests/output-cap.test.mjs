@@ -217,3 +217,20 @@ test('tool_result: a non-text-only result still gains a note instead of losing c
   assert.ok(out2);
   assert.equal(out2.content[1], image);
 });
+
+test('tool_result: a call made by a codemode script keeps its full, structured result', async () => {
+  await setConfig(null);
+  const p = fakePi();
+  const event = (extra) => ({
+    type: 'tool_result',
+    toolName: 'bash',
+    toolCallId: 'call_1/1',
+    input: {},
+    content: [text(bigText(400))],
+    isError: false,
+    ...extra,
+  });
+  const handler = p.handlers.tool_result[0];
+  assert.equal(handler(event({ parentToolCallId: 'call_1' }), p.ctx), undefined);
+  assert.ok(handler(event({}), p.ctx), 'the same result called directly is still capped');
+});

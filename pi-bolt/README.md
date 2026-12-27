@@ -404,6 +404,11 @@ started by pi or Orca gets the same file on `PATH`. After `pi update` and
 `pi compile` it runs `after-update.sh` — see [Keeping up to date](#keeping-up-to-date) —
 and it still preserves the command's exit code, so a failed update stays failed.
 
+The shim also sets `PI_CODEMODE_MAX_WORKERS` to the number of cores unless it is
+already set. The workers are shared by every session in the process, in-process
+subagents included, and with pi's default of 2 scripts waited 60 s for one and
+then failed. The Windows shim does not set it.
+
 On Windows the shim routes `pi update` through `after-update.cmd` instead
 (`after-update.ps1`, a port rather than the same script): the bundle and
 build-input halves only, because `pi-bolt compile` answers "compiling extensions

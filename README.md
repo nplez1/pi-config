@@ -1078,6 +1078,7 @@ only moved out of the context. The note says what to do instead (`rg -n`, `jq`,
 |---|---|
 | `bash` or `read` result over the cap | cut on a line boundary, full text spilled to a temp file, note appended |
 | a result already under the cap | untouched |
+| a call made from inside a `codemode` script | untouched: it goes to the script, not the model, and rewriting it would replace the `{ output, exit_code }` object with a string |
 | image or non-text blocks | carried through untouched, in their original order |
 | anything a result would lose | never cut to nothing — the head of the first text block always survives |
 
@@ -1219,7 +1220,7 @@ identity, not location:
 {
   "byName": {
     "orca": {
-      "commands": ["pnpm tc", "pnpm run check:code-quality:changed"],
+      "commands": ["ORCA_QUEUE=off pnpm tc", "pnpm run check:code-quality:changed"],
       "timeoutSeconds": 180,
       "extensions": [".ts", ".tsx"],
       "ignorePaths": ["node_modules", "dist", "build"]

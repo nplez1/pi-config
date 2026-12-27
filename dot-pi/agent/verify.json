@@ -2,7 +2,7 @@
   "byName": {
     "orca": {
       "commands": [
-        "pnpm tc",
+        "ORCA_QUEUE=off pnpm tc",
         "pnpm run check:code-quality:changed"
       ],
       "requires": [

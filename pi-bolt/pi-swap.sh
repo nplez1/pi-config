@@ -128,6 +128,16 @@ if [ -x "$stale" ]; then
   "$stale" >&2 || echo "pi-swap: bundle rebuild failed; the previous bundle is in use" >&2
 fi
 
+# Codemode scripts share a pool of workers across every session in the process,
+# in-process subagents included. pi's default of 2 made scripts queue for 60 s and
+# then fail. One per core, never fewer than pi's own 2; a value already set wins.
+if [ -z "${PI_CODEMODE_MAX_WORKERS:-}" ]; then
+  cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || cores=2
+  case "$cores" in '' | *[!0-9]*) cores=2 ;; esac
+  [ "$cores" -ge 2 ] || cores=2
+  export PI_CODEMODE_MAX_WORKERS="$cores"
+fi
+
 if [ -x "$helper" ]; then
   exec "$helper" "$bolt" "$@"
 fi

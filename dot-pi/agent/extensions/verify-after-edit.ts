@@ -431,7 +431,8 @@ export function collectBashCommands(message: TurnMessage | undefined, nested: Ne
 
 /** True when the model itself issued this exact check in the turn just ended. */
 export function alreadyRan(command: string, turnCommands: string[]): boolean {
-  const needle = command.trim();
+  // `ORCA_QUEUE=off pnpm tc` is the same check as the `pnpm tc` a model types.
+  const needle = command.trim().replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=[^\s'"]*\s+)+/, "");
   return needle.length > 0 && turnCommands.some((issued) => issued.includes(needle));
 }
 

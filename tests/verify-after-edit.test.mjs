@@ -284,6 +284,9 @@ test('alreadyRan / commandsToRun: a check the model just ran is not run again', 
   assert.equal(alreadyRan('pnpm tc', ['pnpm run check']), false);
   assert.equal(alreadyRan('pnpm tc', []), false);
   assert.equal(alreadyRan('', ['anything']), false);
+  // An env prefix in the config does not make it a different check.
+  assert.equal(alreadyRan('ORCA_QUEUE=off pnpm tc', ['pnpm tc']), true);
+  assert.equal(alreadyRan('ORCA_QUEUE=off pnpm tc', ['pnpm lint']), false);
 
   assert.deepEqual(commandsToRun(['pnpm tc', 'pnpm lint'], ['cd /repo && pnpm tc']), ['pnpm lint']);
   assert.deepEqual(commandsToRun(['pnpm tc'], []), ['pnpm tc']);
