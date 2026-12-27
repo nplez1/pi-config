@@ -1042,17 +1042,19 @@ not on the summary.
 
 `~/.pi/agent/pi-vcc-config.json` is **machine-owned** and not tracked here. It
 is created by the extension with its defaults (`overrideDefaultCompaction: true`,
-`smartKeepTail: true`, `continueAfterThresholdCompact: true`, empty
-`skipCustomTypes`) on first load, and a later release only fills in keys it is
-missing — so a machine keeps its own `skipForProviders` / `trackCommands`
+`smartKeepTail: true`, `summarizeBranches: true`, empty `skipCustomTypes`) on
+first load, and a later release only fills in keys it is missing — so a machine keeps its own `skipForProviders` / `trackCommands`
 choices across installs. The `pi-codex-goal` entry above is the one value a
 machine running this repo has to set; it is not shipped as a seed because the
 extension writes the file itself. Tracked config stays on the smart-compaction
 side (`dot-config/pi-smart-compaction/config.json`, the 15 % context floor).
 
-On Pi ≥ 0.84.4 pi-vcc sends no continue of its own after an automatic
-compaction (Pi resumes the run itself), so `pi-codex-goal` stays the single
-source of post-compaction continuation.
+`summarizeBranches` (0.12.0) also gives the plain **Summarize** choice in `/tree`
+a pi-vcc summary instead of a model-written one; set it to `false` to go back.
+
+pi-vcc sends no continue of its own after an automatic compaction (Pi resumes
+the run itself; 0.13.0 dropped `continueAfterThresholdCompact`), so
+`pi-codex-goal` stays the single source of post-compaction continuation.
 
 Commands: `/pi-vcc` compacts now (keeping the last user turn, `keep:N [prompt]`
 to choose), `/pi-vcc-recall <query>` runs the recall search as a command, and
