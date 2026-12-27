@@ -724,13 +724,23 @@ describe("a provider that answers with nothing", () => {
   });
 
   test("leaves a side alone when its answer was merely long", async () => {
-    // 56,499 tokens is the largest legitimate generation in this machine's
+    // 27,790 tokens is the largest legitimate generation in this machine's
     // history. A `length` stop there is a real truncation, not a runaway.
     process.env.PI_DEEPSEEK_TIER = "peak";
     stubPricing(async () => pricingResponse(0.2, 0.6, 0.006, 0));
     const { route, handlers } = await harness(threeSides, "continuation", { previous: DEEPINFRA });
-    await report(handlers, answer({ stopReason: "length", durationMs: 130_000, usage: { output: 56_499 } }));
+    await report(handlers, answer({ stopReason: "length", durationMs: 130_000, usage: { output: 27_790 } }));
     expect((await route()).model.provider).toBe("deepinfra");
+  });
+
+  test("passes over DeepInfra when an answer ran into the cap it is registered with", async () => {
+    // The cap and the detector must move together: a cap lowered on its own would
+    // cut a runaway short and leave the side in rotation to produce the next one.
+    process.env.PI_DEEPSEEK_TIER = "peak";
+    stubPricing(async () => pricingResponse(0.2, 0.6, 0.006, 0));
+    const { route, handlers } = await harness(threeSides, "continuation", { previous: DEEPINFRA });
+    await report(handlers, answer({ stopReason: "length", durationMs: 125_000, usage: { output: 32_768 } }));
+    expect((await route()).model.provider).not.toBe("deepinfra");
   });
 
   test("leaves a side alone when the user aborted a healthy stream", async () => {

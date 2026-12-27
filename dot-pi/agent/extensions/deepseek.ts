@@ -212,15 +212,16 @@ const CONTEXT_WINDOW = 1_000_000;
  * rather than every side.
  *
  * A degenerate stream spends the whole budget before it stops, so the cap is the
- * only thing that bounds one: on 2026-11-16 DeepInfra streamed at ~262 tok/s, so
- * 384K is 24 minutes of producing nothing. The largest legitimate generation in
- * this machine's history is 56,499 tokens (no turn at all between 64K and 189K),
- * so 128K is 2.3x headroom over anything real while cutting the worst case to
- * ~8 minutes. What a hit produces is a tool call truncated mid-argument, which
- * pi refuses to run — recoverable, unlike the unbounded turn that cost a whole
- * session. `degeneratedResponse` reads this same number as its threshold.
+ * only thing that bounds one: at the ~262 tok/s measured on 2026-11-16, 384K is 24
+ * minutes of producing nothing, 128K about 8, and 32K about 2. Every DeepInfra
+ * reply on this machine above 24K tokens was read on 2026-12-26 and all 24 were
+ * garbage: one `cd` repeated thousands of times, or an `edit` with no edits in it.
+ * (An earlier 128K cap was sized around a 56,499-token reply taken for real work;
+ * it was one of them.) The largest real reply from any provider, in 145,000, was
+ * 27,790. What a hit produces is a tool call truncated mid-argument, which pi
+ * refuses to run. `degeneratedResponse` reads this same number as its threshold.
  */
-const MAX_TOKENS = 131_072;
+const MAX_TOKENS = 32_768;
 
 /** Mirrors deepseek-flash in pi's catalog: off / low / high / max. */
 const THINKING_LEVEL_MAP = {
